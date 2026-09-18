@@ -1,0 +1,35 @@
+# Credenziali (MAI committare)
+secrets.h
+
+# Dataset (troppo pesante per Git)
+ml/data/*.csv
+ml/data/*.zip
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# Modelli generati (rimuovi queste righe se vuoi versionarli, se piccoli)
+ml/*.joblib
+ml/*_confusion_matrix.png
+
+# Log
+*.log
+ids_alerts.log
+
+# Arduino / ESP-IDF build
+build/
+*.bin
+*.elf
+
+# Editor
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
