@@ -1,50 +1,53 @@
-# IDS su ESP32 con classificazione ML (CICIDS2017)
- 
-Sistema di Intrusion Detection distribuito: un ESP32-S3 cattura il traffico
-WiFi in modalità promiscua, calcola feature statistiche di flusso e le
-invia via MQTT a un PC, dove un modello ML addestrato su CICIDS2017
-classifica il traffico come benigno o come uno specifico tipo di attacco.
- 
-Progetto di tirocinio — [nome/corso/anno].
- 
-## Architettura
- 
+# ESP32 IDS with ML Classification (CICIDS2017)
+
+A distributed Intrusion Detection System: an ESP32-S3 captures WiFi
+traffic in promiscuous mode, computes statistical flow features, and
+sends them via MQTT to a PC, where a machine learning model trained on
+CICIDS2017 classifies the traffic as benign or as a specific type of
+attack.
+
+Internship project — 2026.
+
+## Architecture
+
 ```
-Traffico WiFi
-      │  (frame 802.11)
+WiFi traffic
+      │  (802.11 frames)
       ▼
-ESP32 — sniffing promiscuo
+ESP32 — promiscuous sniffing
       │
       ▼
-ESP32 — calcolo feature per flusso (Welford, finestra 5s)
-      │  (JSON via MQTT)
+ESP32 — per-flow feature computation (Welford, 5s window)
+      │  (JSON over MQTT)
       ▼
-Broker MQTT (Mosquitto)
+MQTT broker (Mosquitto)
       │
       ▼
-PC — modello ML (scikit-learn)
+PC — ML model (scikit-learn)
       │
       ▼
-PC — log / alert
+PC — logs / alerts
 ```
- 
-Vedi `docs/architettura.svg` per lo schema visivo completo.
- 
-**Nota importante**: su rete WiFi cifrata (WPA2/WPA3) l'ESP32 non può
-leggere il payload IP, quindi le feature disponibili sono un sottoinsieme
-ridotto rispetto alle 78 originali di CICIDS2017 (solo header 802.11:
-MAC, lunghezza frame, timing). Il modello è addestrato solo su queste
-8 feature, per coerenza tra training e inferenza reale.
- 
-## Struttura della repository
- 
+
+See `docs/architettura.svg` for the full visual diagram.
+
+**Important note**: on an encrypted WiFi network (WPA2/WPA3) the ESP32
+cannot read the IP payload, so the available features are a reduced
+subset of the original 78 CICIDS2017 features (802.11 header data
+only: MAC addresses, frame length, timing). The model is trained only
+on these 8 features, to keep training and real-world inference
+consistent.
+
+## Repository structure
+
 ```
 ids-esp32-project/
 ├── firmware/
 │   └── esp32_ids_sniffer/
 │       ├── esp32_ids_sniffer.ino
-│       └── secrets.h.example      # copiare come secrets.h e compilare
+│       └── secrets.h.example      # copy as secrets.h and fill in
 ├── ml/
+│   ├── data/
 │   ├── notebooks/training.ipynb
 │   ├── train.py
 │   ├── model.joblib
@@ -54,88 +57,95 @@ ids-esp32-project/
 ├── docs/
 │   ├── architettura.svg
 │   └── relazione_tirocinio.pdf
-└── tests/
-    └── traffic_samples/
+├── tests/
+│   └── traffic_samples/
+├── .gitignore
+├── requirements.txt
+└── README.md
 ```
- 
-## Feature utilizzate
- 
-| Feature | Descrizione |
+
+## Features used
+
+| Feature | Description |
 |---|---|
-| `flow_duration` | durata del flusso in secondi |
-| `packet_count` | numero di pacchetti nella finestra |
-| `bytes_per_sec` | byte totali / durata |
-| `packets_per_sec` | pacchetti totali / durata |
-| `pkt_len_mean` | lunghezza media dei pacchetti |
-| `pkt_len_std` | deviazione standard della lunghezza |
-| `iat_mean` | inter-arrival time medio |
-| `iat_std` | deviazione standard dell'inter-arrival time |
- 
+| `flow_duration` | flow duration in seconds |
+| `packet_count` | number of packets in the window |
+| `bytes_per_sec` | total bytes / duration |
+| `packets_per_sec` | total packets / duration |
+| `pkt_len_mean` | mean packet length |
+| `pkt_len_std` | standard deviation of packet length |
+| `iat_mean` | mean inter-arrival time |
+| `iat_std` | standard deviation of inter-arrival time |
+
 ## Setup
- 
-### 1. Firmware ESP32
- 
-Requisiti: Arduino IDE, board ESP32-S3, librerie `PubSubClient` e `ArduinoJson`.
- 
-1. Copiare `firmware/esp32_ids_sniffer/secrets.h.example` in `secrets.h`
-   e inserire SSID/password WiFi e IP del broker MQTT.
-2. Aprire `esp32_ids_sniffer.ino` in Arduino IDE, selezionare la board
-   ESP32-S3 corretta e caricare.
-3. Aprire il Serial Monitor (115200 baud) per verificare la connessione.
-### 2. Broker MQTT
- 
+
+### 1. ESP32 firmware
+
+Requirements: Arduino IDE, ESP32-S3 board, `PubSubClient` and
+`ArduinoJson` libraries.
+
+1. Copy `firmware/esp32_ids_sniffer/secrets.h.example` to `secrets.h`
+   and fill in your WiFi SSID/password and MQTT broker IP.
+2. Open `esp32_ids_sniffer.ino` in the Arduino IDE, select the correct
+   ESP32-S3 board, and upload.
+3. Open the Serial Monitor (115200 baud) to check the connection.
+
+### 2. MQTT broker
+
 ```bash
 # Linux
 sudo apt install mosquitto mosquitto-clients
- 
-# avvio con configurazione custom (listener su rete locale)
+
+# start with a custom config (listener open on the local network)
 mosquitto -c mosquitto.conf -v
 ```
- 
-Verifica rapida senza hardware:
+
+Quick test without hardware:
 ```bash
 mosquitto_sub -h localhost -t ids/esp32/features
 mosquitto_pub -h localhost -t ids/esp32/features -m '{"test":1}'
 ```
- 
-### 3. Training del modello (PC)
- 
+
+### 3. Model training (PC)
+
 ```bash
 pip install -r requirements.txt
 python ml/train.py --dataset ml/data/ --output ml/model.joblib
 ```
- 
-Il dataset CICIDS2017 va scaricato separatamente da
+
+The CICIDS2017 dataset must be downloaded separately from
 [unb.ca/cic/datasets/ids-2017.html](https://www.unb.ca/cic/datasets/ids-2017.html)
-e posizionato in `ml/data/` (escluso dal repo per dimensione).
- 
-### 4. Subscriber + inferenza (PC)
- 
+and placed in `ml/data/` (excluded from the repo due to its size).
+
+### 4. Subscriber + inference (PC)
+
 ```bash
-pip install paho-mqtt scikit-learn joblib pandas
+pip install -r requirements.txt
 python subscriber/ids_mqtt_subscriber.py
 ```
- 
-Gli alert vengono scritti su console e su `ids_alerts.log`.
- 
-## Stato del progetto
- 
-- [x] Architettura definita
-- [x] Firmware ESP32 (sniffing + feature + MQTT)
-- [x] Subscriber Python + inferenza
-- [x] Setup broker MQTT
-- [ ] Preprocessing CICIDS2017 e riduzione alle 8 feature
-- [ ] Training e valutazione del modello
-- [ ] Test end-to-end con traffico reale
-- [ ] Test con traffico d'attacco simulato
-## Limiti noti
- 
-- Nessun channel hopping: l'ESP32 resta sul canale dell'AP a cui è connesso.
-- `allow_anonymous true` nel broker MQTT è una semplificazione per il
-  laboratorio isolato, non adatta a un ambiente di produzione.
-- Feature ridotte rispetto al dataset originale per i vincoli di una
-  rete cifrata (vedi sezione Architettura).
-## Licenza
- 
-[da definire]
- 
+
+Alerts are written to the console and to `ids_alerts.log`.
+
+## Project status
+
+- [x] Architecture defined
+- [x] ESP32 firmware (sniffing + features + MQTT)
+- [x] Python subscriber + inference
+- [x] MQTT broker setup
+- [ ] CICIDS2017 preprocessing and reduction to the 8 features
+- [ ] Model training and evaluation
+- [ ] End-to-end test with real traffic
+- [ ] Test with simulated attack traffic
+
+## Known limitations
+
+- No channel hopping: the ESP32 stays on the channel of the AP it is
+  connected to.
+- `allow_anonymous true` in the MQTT broker config is a simplification
+  for an isolated lab setup, not suitable for a production environment.
+- Reduced feature set compared to the original dataset, due to the
+  constraints of an encrypted network (see Architecture section).
+
+## License
+
+[to be defined]
