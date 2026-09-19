@@ -1,28 +1,28 @@
 /*
- * IDS - ESP32-S3 sniffer promiscuo + calcolo feature di flusso + MQTT
+ * IDS - ESP32-S3 promiscuous sniffer + flow feature computation + MQTT
  * =====================================================================
  *
- * Il dispositivo:
- *   1. Si connette a un AP WiFi (necessario per la modalità promiscua
- *      e per pubblicare via MQTT sullo stesso canale/rete)
- *   2. Attiva la modalità promiscua per catturare i frame 802.11 data
- *   3. Aggrega i frame in "flussi" (coppia di MAC address) in una
- *      finestra temporale
- *   4. Ogni PUBLISH_INTERVAL_MS calcola le feature statistiche di ogni
- *      flusso attivo e le pubblica via MQTT in JSON
+ * The device:
+ *   1. Connects to a WiFi AP (required for promiscuous mode and sending
+ *      data over MQTT on the same channel/network)
+ *   2. Enables promiscuous mode to capture 802.11 data frames
+ *   3. Aggregates frames into "flows" (a pair of MAC addresses) in a
+ *      time window
+ *   4. Every PUBLISH_INTERVAL_MS computes the statistical features of each
+ *      active flow and publishes them via MQTT in JSON
  *
- * LIMITE IMPORTANTE (da citare nella relazione):
- * Su rete WiFi cifrata (WPA2/WPA3) il payload IP non è leggibile in
- * chiaro. Le feature qui calcolate sono quindi basate solo su header
- * 802.11 (MAC, lunghezza frame, RSSI, timing) — un sottoinsieme di
- * quelle di CICIDS2017. Il modello sul PC va addestrato SOLO su
- * queste feature, non sulle 78 originali.
+ * IMPORTANT LIMITATION (to mention in the report):
+ * On encrypted WiFi networks (WPA2/WPA3), the IP payload is not readable
+ * in clear text. The features computed here are therefore based only on the
+ * 802.11 header (MAC addresses, frame length, RSSI, timing) — a subset of
+ * the CICIDS2017 features. The model on the PC must be trained ONLY on these
+ * features, not on the original 78.
  *
- * Inoltre: la modalità promiscua qui resta fissa sul canale dell'AP a
- * cui si è connessi (nessun channel hopping), quindi si vede solo il
- * traffico su quel canale.
+ * Also: the promiscuous mode here stays fixed on the AP channel to which the
+ * device is connected (no channel hopping), so it only sees traffic on that
+ * channel.
  *
- * Librerie richieste (Library Manager Arduino IDE):
+ * Required libraries (Arduino IDE Library Manager):
  *   - PubSubClient (Nick O'Leary)
  *   - ArduinoJson (Benoit Blanchon)
  */
@@ -31,24 +31,24 @@
 #include <esp_wifi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
-#include "secrets.h"   // copia secrets.h.example -> secrets.h e inserisci i tuoi valori
+#include "secrets.h"   // copy secrets.h.example -> secrets.h and enter your values
 
 // ---------------------------------------------------------------------
-// Configurazione utente
+// User configuration
 // ---------------------------------------------------------------------
-// WIFI_SSID, WIFI_PASSWORD, MQTT_BROKER e MQTT_PORT sono definiti in
-// secrets.h (escluso da Git) per non committare credenziali per errore.
+// WIFI_SSID, WIFI_PASSWORD, MQTT_BROKER, and MQTT_PORT are defined in
+// secrets.h (excluded from Git) to avoid committing credentials by mistake.
 
 const char *MQTT_TOPIC    = "ids/esp32/features";
 const char *MQTT_CLIENT_ID = "esp32-ids-sniffer";
 const char *DEVICE_ID     = "esp32-s3-01";
 
-const uint32_t PUBLISH_INTERVAL_MS = 5000;   // finestra di aggregazione flusso
+const uint32_t PUBLISH_INTERVAL_MS = 5000;   // flow aggregation window
 const uint32_t FLOW_IDLE_TIMEOUT_MS = 15000; // scarta flussi inattivi da troppo
 const uint8_t  MAX_FLOWS = 24;
 
 // ---------------------------------------------------------------------
-// Struttura frame 802.11 (header minimo, come da riferimento ESP-IDF)
+// 802.11 frame structure (minimal header, as per ESP-IDF reference)
 // ---------------------------------------------------------------------
 
 typedef struct {
@@ -62,8 +62,8 @@ typedef struct {
 } wifi_ieee80211_packet_t;
 
 // ---------------------------------------------------------------------
-// Struttura per il tracking statistico di un flusso (Welford's algorithm
-// per mean/varianza online, senza dover salvare tutti i campioni)
+// Structure for online flow statistics tracking (Welford's algorithm for
+// running mean/variance without storing all samples)
 // ---------------------------------------------------------------------
 
 struct FlowStats {
@@ -105,8 +105,8 @@ void macCopy(uint8_t *dst, const uint8_t *src) {
     memcpy(dst, src, 6);
 }
 
-// Ordina i due MAC in modo che la coppia (A,B) e (B,A) mappino sempre
-// allo stesso flusso, indipendentemente dalla direzione del traffico.
+// Order the two MAC addresses so that the pair (A,B) and (B,A) always map
+// to the same flow, regardless of traffic direction.
 void sortedPair(const uint8_t *mac1, const uint8_t *mac2,
                  uint8_t *lo, uint8_t *hi) {
     if (memcmp(mac1, mac2, 6) <= 0) {
@@ -119,7 +119,7 @@ void sortedPair(const uint8_t *mac1, const uint8_t *mac2,
 }
 
 // ---------------------------------------------------------------------
-// Aggiornamento statistiche online (Welford)
+// Online statistics update (Welford)
 // ---------------------------------------------------------------------
 
 void welfordUpdate(double &mean, double &m2, uint32_t count, double newValue) {
@@ -135,7 +135,7 @@ double welfordStd(double m2, uint32_t count) {
 }
 
 // ---------------------------------------------------------------------
-// Trova (o crea) lo slot di flusso per una coppia di MAC
+// Find (or create) the flow slot for a MAC pair
 // ---------------------------------------------------------------------
 
 int findOrCreateFlow(const uint8_t *macSrc, const uint8_t *macDst) {
@@ -165,11 +165,11 @@ int findOrCreateFlow(const uint8_t *macSrc, const uint8_t *macDst) {
         f.len_mean = 0; f.len_m2 = 0;
         f.iat_mean = 0; f.iat_m2 = 0;
     }
-    return freeSlot; // -1 se tabella piena, il pacchetto viene scartato
+    return freeSlot; // -1 if the table is full, the packet is dropped
 }
 
 // ---------------------------------------------------------------------
-// Registrazione di un pacchetto nel flusso corrispondente
+// Register a packet in the corresponding flow
 // ---------------------------------------------------------------------
 
 void registerPacket(const uint8_t *macSrc, const uint8_t *macDst, uint16_t len) {
@@ -180,7 +180,7 @@ void registerPacket(const uint8_t *macSrc, const uint8_t *macDst, uint16_t len) 
     int idx = findOrCreateFlow(macSrc, macDst);
     if (idx < 0) {
         portEXIT_CRITICAL(&flowMux);
-        return; // tabella piena, scartiamo (da monitorare: aumentare MAX_FLOWS se accade spesso)
+        return; // flow table full, drop packet (monitor this: increase MAX_FLOWS if it happens often)
     }
 
     FlowStats &f = flows[idx];
@@ -199,11 +199,11 @@ void registerPacket(const uint8_t *macSrc, const uint8_t *macDst, uint16_t len) 
 }
 
 // ---------------------------------------------------------------------
-// Callback promiscuo (chiamata dal driver WiFi per ogni frame ricevuto)
+// Promiscuous callback (called by the WiFi driver for each received frame)
 // ---------------------------------------------------------------------
 
 void IRAM_ATTR promiscuousRxCb(void *buf, wifi_promiscuous_pkt_type_t type) {
-    if (type != WIFI_PKT_DATA) return; // interessano solo i frame dati
+    if (type != WIFI_PKT_DATA) return; // only data frames are relevant
 
     wifi_promiscuous_pkt_t *pkt = (wifi_promiscuous_pkt_t *)buf;
     wifi_ieee80211_packet_t *ipkt = (wifi_ieee80211_packet_t *)pkt->payload;
@@ -224,14 +224,14 @@ void publishFlows() {
 
     for (int i = 0; i < MAX_FLOWS; i++) {
         portENTER_CRITICAL(&flowMux);
-        FlowStats fCopy = flows[i]; // copia rapida per uscire dalla sezione critica
+        FlowStats fCopy = flows[i]; // quick copy to exit the critical section
         bool shouldReset = false;
 
         if (fCopy.active && fCopy.packet_count > 0) {
             shouldReset = true;
-            flows[i].active = false; // libera lo slot per il prossimo flusso
+            flows[i].active = false; // release the slot for the next flow
         } else if (fCopy.active && (now - fCopy.last_seen_ms) > FLOW_IDLE_TIMEOUT_MS) {
-            flows[i].active = false; // flusso morto senza pacchetti nella finestra, scartalo
+            flows[i].active = false; // dead flow without packets in the window, discard it
         }
         portEXIT_CRITICAL(&flowMux);
 
@@ -253,7 +253,7 @@ void publishFlows() {
         doc["mac_a"] = macAStr;
         doc["mac_b"] = macBStr;
 
-        // Nomi allineati a FEATURE_ORDER dello script Python subscriber
+        // Names aligned with FEATURE_ORDER in the Python subscriber script
         doc["flow_duration"] = durationSec;
         doc["packet_count"] = fCopy.packet_count;
         doc["bytes_per_sec"] = (double)fCopy.total_bytes / durationSec;
@@ -267,17 +267,17 @@ void publishFlows() {
         size_t n = serializeJson(doc, buffer);
         mqttClient.publish(MQTT_TOPIC, buffer, n);
 
-        Serial.print("Pubblicato flusso: ");
+        Serial.print("Published flow: ");
         Serial.println(buffer);
     }
 }
 
 // ---------------------------------------------------------------------
-// Connessione WiFi e MQTT
+// WiFi and MQTT connection
 // ---------------------------------------------------------------------
 
 void connectWiFi() {
-    Serial.printf("Connessione a WiFi '%s'...\n", WIFI_SSID);
+    Serial.printf("Connecting to WiFi '%s'...\n", WIFI_SSID);
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
@@ -285,17 +285,17 @@ void connectWiFi() {
         delay(500);
         Serial.print(".");
     }
-    Serial.printf("\nConnesso. IP: %s, canale: %d\n",
+    Serial.printf("\nConnected. IP: %s, channel: %d\n",
                    WiFi.localIP().toString().c_str(), WiFi.channel());
 }
 
 void reconnectMqtt() {
     while (!mqttClient.connected()) {
-        Serial.print("Connessione al broker MQTT...");
+        Serial.print("Connecting to MQTT broker...");
         if (mqttClient.connect(MQTT_CLIENT_ID)) {
             Serial.println(" ok");
         } else {
-            Serial.printf(" fallita (rc=%d), riprovo tra 2s\n", mqttClient.state());
+            Serial.printf(" failed (rc=%d), retrying in 2s\n", mqttClient.state());
             delay(2000);
         }
     }
@@ -304,7 +304,7 @@ void reconnectMqtt() {
 void startPromiscuousMode() {
     esp_wifi_set_promiscuous(true);
     esp_wifi_set_promiscuous_rx_cb(&promiscuousRxCb);
-    Serial.println("Modalità promiscua attiva.");
+    Serial.println("Promiscuous mode active.");
 }
 
 // ---------------------------------------------------------------------
@@ -318,7 +318,7 @@ void setup() {
     connectWiFi();
 
     mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
-    mqttClient.setBufferSize(512); // payload JSON più grande del default (256)
+    mqttClient.setBufferSize(512); // JSON payload larger than the default (256)
     reconnectMqtt();
 
     startPromiscuousMode();

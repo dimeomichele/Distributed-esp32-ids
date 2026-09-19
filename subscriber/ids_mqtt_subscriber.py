@@ -1,44 +1,46 @@
 """
-IDS - Subscriber MQTT + inferenza ML
+IDS - MQTT subscriber + ML inference
 =====================================
 
-Riceve dal broker MQTT le feature di flusso calcolate dall'ESP32
-(pubblicate in formato JSON su un topic dedicato), esegue l'inferenza
-con un modello ML già addestrato offline su CICIDS2017 e genera
-log/alert in base alla classificazione.
+Receives the flow features computed by the ESP32 from the MQTT broker
+(published as JSON on a dedicated topic), runs inference with an ML model
+already trained offline on CICIDS2017, and logs/alerts based on the
+classification result.
 
-Requisiti:
+Requirements:
     pip install paho-mqtt scikit-learn joblib pandas
 
-Prima di usare questo script:
-    1. Addestra il modello su CICIDS2017 (es. RandomForestClassifier)
-    2. Salvalo con joblib: joblib.dump(model, "model.joblib")
-    3. Salva anche lo scaler (se usato) e l'elenco delle feature nell'ordine corretto
+Before using this script:
+    1. Train the model on CICIDS2017 (e.g., RandomForestClassifier)
+    2. Save it with joblib: joblib.dump(model, "model.joblib")
+    3. Save the scaler as well (if used) and the feature list in the correct order
 """
 
 import json
 import logging
-from datetime import datetime
+from pathlib import Path
 
 import joblib
 import numpy as np
 import paho.mqtt.client as mqtt
 
 # ---------------------------------------------------------------------------
-# Configurazione
+# Config
 # ---------------------------------------------------------------------------
 
-MQTT_BROKER = "localhost"      # indirizzo del broker MQTT
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+MQTT_BROKER = "localhost"
 MQTT_PORT = 1883
 MQTT_TOPIC = "ids/esp32/features"
 MQTT_CLIENT_ID = "ids-inference-subscriber"
 
 MODEL_PATH = "model.joblib"
-SCALER_PATH = "scaler.joblib"   # None se non usi normalizzazione
+SCALER_PATH = "scaler.joblib"  # None if no scaler was used during training
 
-# Ordine ESATTO delle feature richieste dal modello.
-# Deve corrispondere a quelle usate in fase di training (dopo la feature
-# selection ridotta) e a quelle che l'ESP32 invia nel payload JSON.
+# EXACT feature order required by the model.
+# It must match the ones used during training (after reduced feature
+# selection) and the ones the ESP32 sends in the JSON payload.
 FEATURE_ORDER = [
     "flow_duration",
     "packet_count",
@@ -50,53 +52,91 @@ FEATURE_ORDER = [
     "iat_std",
 ]
 
-LOG_FILE = "ids_alerts.log"
+LOG_FILE = PROJECT_ROOT / "ids_alerts.log"
 
-# ---------------------------------------------------------------------------
-# Logging
-# ---------------------------------------------------------------------------
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()],
-)
-logger = logging.getLogger("ids")
+def resolve_artifact_path(path_value: str | Path | None, default_name: str) -> Path:
+    """Resolve model and scaler paths relative to the project root."""
+    if path_value is None:
+        return PROJECT_ROOT / default_name
+    candidate = Path(path_value)
+    if not candidate.is_absolute():
+        candidate = PROJECT_ROOT / candidate
+    return candidate
 
-# ---------------------------------------------------------------------------
-# Caricamento modello
-# ---------------------------------------------------------------------------
 
-logger.info("Caricamento modello da %s", MODEL_PATH)
-model = joblib.load(MODEL_PATH)
+def configure_logger(log_path: str | Path = LOG_FILE) -> logging.Logger:
+    """Create a logger without duplicating handlers on repeated imports or runs."""
+    logger = logging.getLogger("ids")
+    logger.setLevel(logging.INFO)
+    logger.handlers.clear()
 
+    formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
+    file_handler = logging.FileHandler(log_path)
+    file_handler.setFormatter(formatter)
+    logger.addHandler(file_handler)
+
+    stream_handler = logging.StreamHandler()
+    stream_handler.setFormatter(formatter)
+    logger.addHandler(stream_handler)
+    return logger
+
+
+logger = configure_logger(LOG_FILE)
+model = None
 scaler = None
-try:
-    scaler = joblib.load(SCALER_PATH)
-    logger.info("Scaler caricato da %s", SCALER_PATH)
-except FileNotFoundError:
-    logger.info("Nessuno scaler trovato, si assume input già normalizzato o non necessario")
+
+
+def load_model_and_scaler(model_path: str | Path | None = None, scaler_path: str | Path | None = None):
+    """Load the ML model and optional scaler from files resolved relative to the project root."""
+    resolved_model_path = resolve_artifact_path(model_path, MODEL_PATH)
+    if not resolved_model_path.exists():
+        raise FileNotFoundError(f"Model file not found: {resolved_model_path}")
+
+    logger.info("Loading model from %s", resolved_model_path)
+    model = joblib.load(resolved_model_path)
+
+    resolved_scaler_path = resolve_artifact_path(scaler_path, SCALER_PATH)
+    scaler = None
+    if resolved_scaler_path.exists():
+        scaler = joblib.load(resolved_scaler_path)
+        logger.info("Scaler loaded from %s", resolved_scaler_path)
+    else:
+        logger.info("No scaler found; assuming input is already normalized or not required")
+
+    return model, scaler
 
 
 # ---------------------------------------------------------------------------
-# Funzioni core
+# Core functions
 # ---------------------------------------------------------------------------
 
-def payload_to_features(payload: dict) -> np.ndarray:
-    """Converte il dizionario JSON ricevuto in un vettore numpy ordinato
-    secondo FEATURE_ORDER. Solleva KeyError se manca una feature attesa."""
-    try:
-        values = [float(payload[feat]) for feat in FEATURE_ORDER]
-    except KeyError as e:
-        raise KeyError(f"Feature mancante nel payload: {e}")
+def build_feature_vector(payload: dict, scaler=None, feature_order: list[str] | None = None) -> np.ndarray:
+    """Build a numpy feature vector ordered to match the trained model."""
+    ordered_features = feature_order or FEATURE_ORDER
+
+    missing = [feat for feat in ordered_features if feat not in payload]
+    if missing:
+        raise KeyError(f"Missing required feature(s) in payload: {missing}")
+
+    values = [float(payload[feat]) for feat in ordered_features]
     vector = np.array(values, dtype=np.float64).reshape(1, -1)
     if scaler is not None:
         vector = scaler.transform(vector)
     return vector
 
 
-def classify(vector: np.ndarray):
-    """Esegue l'inferenza e ritorna (etichetta, confidenza)."""
+def payload_to_features(payload: dict, scaler=None) -> np.ndarray:
+    """Backward-compatible alias for feature conversion."""
+    return build_feature_vector(payload, scaler=scaler)
+
+
+def classify(vector: np.ndarray, model=None):
+    """Runs inference and returns (label, confidence)."""
+    model = model or globals().get("model")
+    if model is None:
+        raise RuntimeError("No model is loaded; call load_model_and_scaler() before inference.")
+
     prediction = model.predict(vector)[0]
     confidence = None
     if hasattr(model, "predict_proba"):
@@ -105,60 +145,64 @@ def classify(vector: np.ndarray):
     return prediction, confidence
 
 
-def handle_message(payload: dict, source: str | None = None):
-    """Pipeline completa: parsing -> inferenza -> log/alert."""
-    vector = payload_to_features(payload)
-    label, confidence = classify(vector)
+def handle_message(payload: dict, source: str | None = None, model=None, scaler=None):
+    """Full pipeline: parsing -> inference -> log/alert."""
+    vector = build_feature_vector(payload, scaler=scaler)
+    label, confidence = classify(vector, model=model)
 
     device = source or payload.get("device_id", "unknown")
     conf_str = f"{confidence:.2%}" if confidence is not None else "n/d"
 
     if str(label).upper() == "BENIGN":
-        logger.info("[%s] Traffico normale (conf. %s)", device, conf_str)
+        logger.info("[%s] Normal traffic (conf. %s)", device, conf_str)
     else:
         logger.warning(
-            "ALERT: possibile attacco '%s' rilevato da %s (conf. %s) | feature: %s",
+            "ALERT: possible attack '%s' detected by %s (conf. %s) | features: %s",
             label, device, conf_str, payload,
         )
 
 
 # ---------------------------------------------------------------------------
-# Callback MQTT
+# MQTT callback
 # ---------------------------------------------------------------------------
 
 def on_connect(client, userdata, flags, reason_code, properties=None):
     if reason_code == 0:
-        logger.info("Connesso al broker MQTT %s:%s", MQTT_BROKER, MQTT_PORT)
+        logger.info("Connected to MQTT broker %s:%s", MQTT_BROKER, MQTT_PORT)
         client.subscribe(MQTT_TOPIC)
-        logger.info("Sottoscritto al topic '%s'", MQTT_TOPIC)
+        logger.info("Subscribed to topic '%s'", MQTT_TOPIC)
     else:
-        logger.error("Connessione MQTT fallita, reason_code=%s", reason_code)
+        logger.error("MQTT connection failed, reason_code=%s", reason_code)
 
 
 def on_message(client, userdata, msg):
     try:
         payload = json.loads(msg.payload.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        logger.error("Payload non valido su topic %s: %s", msg.topic, e)
+        logger.error("Invalid payload on topic %s: %s", msg.topic, e)
         return
 
     try:
         handle_message(payload)
     except KeyError as e:
-        logger.error("Errore nelle feature ricevute: %s", e)
-    except Exception as e:  # non blocca il subscriber per un singolo errore
-        logger.exception("Errore imprevisto durante la classificazione: %s", e)
+        logger.error("Error in received features: %s", e)
+    except Exception as e:  # do not block the subscriber for a single error
+        logger.exception("Unexpected error during classification: %s", e)
 
 
 def on_disconnect(client, userdata, reason_code, properties=None):
-    logger.warning("Disconnesso dal broker (reason_code=%s), riprovo...", reason_code)
+    logger.warning("Disconnected from broker (reason_code=%s), reconnecting...", reason_code)
 
 
 # ---------------------------------------------------------------------------
-# Avvio
+# Startup
 # ---------------------------------------------------------------------------
 
 def main():
+    global model, scaler
+
+    model, scaler = load_model_and_scaler()
+
     client = mqtt.Client(
         client_id=MQTT_CLIENT_ID,
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
@@ -168,7 +212,7 @@ def main():
     client.on_disconnect = on_disconnect
 
     client.connect(MQTT_BROKER, MQTT_PORT, keepalive=60)
-    logger.info("Avvio del loop MQTT (Ctrl+C per uscire)")
+    logger.info("Starting MQTT loop (Ctrl+C to exit)")
     client.loop_forever()
 
 
@@ -176,4 +220,4 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        logger.info("Arresto richiesto dall'utente")
+        logger.info("Shutdown requested by user")

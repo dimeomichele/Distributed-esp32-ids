@@ -1,26 +1,17 @@
 """
-IDS - Training del modello su CICIDS2017 (feature ridotte per ESP32)
-=======================================================================
 
-Carica i CSV di CICIDS2017 (MachineLearningCSV.zip), seleziona solo le
-8 feature che l'ESP32 può realmente calcolare in modalità promiscua su
-rete cifrata, addestra un RandomForestClassifier multiclasse e salva
-modello + scaler pronti per il subscriber MQTT.
+IDS - Training on CICIDS2017 (reduced feature set for ESP32)
 
-Uso:
-    python train.py --dataset ml/data/ --output ml/model.joblib
-
-Requisiti:
-    pip install pandas scikit-learn joblib matplotlib numpy
 """
 
 import argparse
 import glob
 import os
+from pathlib import Path
 
 import joblib
 import matplotlib
-matplotlib.use("Agg")  # niente display, salva solo su file
+matplotlib.use("Agg")  # save on file, no GUI
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -29,15 +20,43 @@ from sklearn.metrics import classification_report, confusion_matrix, f1_score
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+ML_DIR = PROJECT_ROOT / "ml"
+
+
+def resolve_path(path_value: str | os.PathLike | None, fallback: str | Path) -> Path:
+    """Resolve relative paths against the working directory, then project root as fallback."""
+    if path_value is None:
+        return Path(fallback)
+
+    candidate = Path(path_value)
+    if candidate.is_absolute():
+        return candidate
+
+    if candidate.exists():
+        return candidate
+
+    project_candidate = PROJECT_ROOT / candidate
+    if project_candidate.exists():
+        return project_candidate
+
+    return candidate
+
+
+def ensure_parent_dir(path: str | os.PathLike) -> Path:
+    resolved = Path(path)
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    return resolved
+
 # ---------------------------------------------------------------------------
-# Mappatura: nome feature usata dal firmware ESP32 -> colonna originale nel
-# CSV di CICIDS2017 (CICFlowMeter). I nomi originali hanno spesso uno spazio
-# iniziale: viene gestito con lo strip dei nomi colonna più sotto.
+# Mapping: feature name used by the ESP32 firmware -> original column in the
+# CICIDS2017 CSV (CICFlowMeter). Original names often have a leading space;
+# that is handled by stripping column names below.
 # ---------------------------------------------------------------------------
 
 FEATURE_MAPPING = {
-    "flow_duration": "Flow Duration",       # in microsecondi nel CSV originale
-    "packet_count": None,                    # calcolata: Fwd + Bwd packets
+    "flow_duration": "Flow Duration",       # expressed in microseconds in the original CSV, ESP32 publishes it in seconds
+    "packet_count": None,                   # Fwd + Bwd packets
     "bytes_per_sec": "Flow Bytes/s",
     "packets_per_sec": "Flow Packets/s",
     "pkt_len_mean": "Packet Length Mean",
@@ -48,7 +67,7 @@ FEATURE_MAPPING = {
 
 LABEL_COLUMN = "Label"
 
-# Deve corrispondere ESATTAMENTE all'ordine usato in ids_mqtt_subscriber.py
+# Should be identical to the order used in ids_mqtt_subscriber.py
 FEATURE_ORDER = [
     "flow_duration",
     "packet_count",
@@ -61,43 +80,44 @@ FEATURE_ORDER = [
 ]
 
 
-def load_dataset(data_dir: str) -> pd.DataFrame:
-    """Carica e concatena tutti i CSV di CICIDS2017 presenti nella cartella."""
-    csv_files = sorted(glob.glob(os.path.join(data_dir, "*.csv")))
+def load_dataset(data_dir: str | os.PathLike) -> pd.DataFrame:
+    """Loads and concatenates all CICIDS2017 CSV files in the folder."""
+    data_path = resolve_path(data_dir, ML_DIR)
+    csv_files = sorted(data_path.glob("*.csv"))
     if not csv_files:
         raise FileNotFoundError(
-            f"Nessun file CSV trovato in {data_dir}. "
-            "Scarica MachineLearningCSV.zip da unb.ca/cic/datasets/ids-2017.html "
-            "ed estrai i CSV in questa cartella."
+            f"No CSV files found in {data_path}. "
+            "Download MachineLearningCSV.zip from unb.ca/cic/datasets/ids-2017.html "
+            "and extract the CSV files into this folder."
         )
 
-    print(f"Trovati {len(csv_files)} file CSV, caricamento in corso...")
+    print(f"Found {len(csv_files)} CSV files in {data_path}, loading...")
     frames = []
     for f in csv_files:
         df = pd.read_csv(f, encoding="latin1", low_memory=False)
-        df.columns = df.columns.str.strip()  # rimuove spazi iniziali/finali
+        df.columns = df.columns.str.strip()  # remove leading/trailing spaces
         frames.append(df)
-        print(f"  {os.path.basename(f)}: {len(df)} righe")
+        print(f"  {f.name}: {len(df)} rows")
 
     full_df = pd.concat(frames, ignore_index=True)
-    print(f"Totale: {len(full_df)} righe")
+    print(f"Total: {len(full_df)} rows")
     return full_df
 
 
 def build_reduced_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Seleziona e rinomina le colonne secondo FEATURE_MAPPING, calcolando
-    packet_count come somma di pacchetti forward e backward."""
+    """Selects and renames columns according to FEATURE_MAPPING, computing
+    packet_count as the sum of forward and backward packets."""
     missing = [
         col for feat, col in FEATURE_MAPPING.items()
         if col is not None and col not in df.columns
     ]
     if missing:
-        raise KeyError(f"Colonne attese non trovate nel CSV: {missing}")
+        raise KeyError(f"Expected columns not found in CSV: {missing}")
 
     reduced = pd.DataFrame()
 
-    # flow_duration: CICFlowMeter la esprime in microsecondi, il firmware
-    # ESP32 pubblica la durata in secondi -> conversione per coerenza
+    # flow_duration: expressed in microseconds in the original CSV, but
+    # ESP32 publishes it in seconds -> conversion for consistency
     reduced["flow_duration"] = df["Flow Duration"] / 1_000_000.0
 
     reduced["packet_count"] = df["Total Fwd Packets"] + df["Total Backward Packets"]
@@ -114,7 +134,7 @@ def build_reduced_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def clean_dataset(df: pd.DataFrame) -> pd.DataFrame:
-    """Rimuove NaN, infiniti e duplicati, comuni nei CSV di CICIDS2017."""
+    """Removes NaN, infinite values, and duplicates, which are common in CICIDS2017 CSVs."""
     before = len(df)
 
     df = df.replace([np.inf, -np.inf], np.nan)
@@ -122,7 +142,7 @@ def clean_dataset(df: pd.DataFrame) -> pd.DataFrame:
     df = df.drop_duplicates()
 
     after = len(df)
-    print(f"Pulizia dati: {before} -> {after} righe ({before - after} rimosse)")
+    print(f"Data cleaning: {before} -> {after} rows ({before - after} removed)")
     return df
 
 
@@ -133,6 +153,16 @@ def print_class_distribution(y: pd.Series, title: str):
         print(f"  {label}: {count} ({count / len(y):.2%})")
 
 
+def validate_args(args: argparse.Namespace):
+    """Validate training arguments to fail early with clear messages."""
+    if not 0.0 < args.test_size < 1.0:
+        raise ValueError("--test-size must be between 0 and 1 (exclusive).")
+    if args.min_samples_per_class < 1:
+        raise ValueError("--min-samples-per-class must be at least 1.")
+    if args.n_estimators < 1:
+        raise ValueError("--n-estimators must be at least 1.")
+
+
 def plot_confusion_matrix(y_true, y_pred, labels, output_path: str):
     cm = confusion_matrix(y_true, y_pred, labels=labels)
     fig, ax = plt.subplots(figsize=(max(8, len(labels) * 0.9), max(6, len(labels) * 0.8)))
@@ -141,8 +171,8 @@ def plot_confusion_matrix(y_true, y_pred, labels, output_path: str):
     ax.set_yticks(range(len(labels)))
     ax.set_xticklabels(labels, rotation=45, ha="right")
     ax.set_yticklabels(labels)
-    ax.set_xlabel("Predetto")
-    ax.set_ylabel("Reale")
+    ax.set_xlabel("Predicted")
+    ax.set_ylabel("Actual")
     ax.set_title("Confusion Matrix")
 
     for i in range(len(labels)):
@@ -154,41 +184,47 @@ def plot_confusion_matrix(y_true, y_pred, labels, output_path: str):
     fig.tight_layout()
     fig.savefig(output_path, dpi=150)
     plt.close(fig)
-    print(f"Confusion matrix salvata in {output_path}")
+    print(f"Confusion matrix saved to {output_path}")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Training modello IDS su CICIDS2017 (feature ridotte)")
-    parser.add_argument("--dataset", required=True, help="Cartella con i CSV di CICIDS2017")
-    parser.add_argument("--output", default="model.joblib", help="Percorso di output del modello")
+    parser = argparse.ArgumentParser(description="Training IDS model on CICIDS2017 (reduced features)")
+    parser.add_argument("--dataset", required=True, help="Folder containing CICIDS2017 CSV files")
+    parser.add_argument("--output", default=str(ML_DIR / "model.joblib"), help="Output path for the model")
     parser.add_argument("--scaler-output", default=None,
-                         help="Percorso di output dello scaler (default: accanto al modello)")
-    parser.add_argument("--test-size", type=float, default=0.2, help="Frazione dati per il test set")
-    parser.add_argument("--n-estimators", type=int, default=200, help="Numero di alberi nella Random Forest")
-    parser.add_argument("--max-depth", type=int, default=None, help="Profondità massima degli alberi")
+                         help="Output path for the scaler (default: next to the model)")
+    parser.add_argument("--test-size", type=float, default=0.2, help="Fraction of data for the test set")
+    parser.add_argument("--n-estimators", type=int, default=200, help="Number of trees in the Random Forest")
+    parser.add_argument("--max-depth", type=int, default=None, help="Maximum tree depth")
     parser.add_argument("--random-state", type=int, default=42)
     parser.add_argument("--min-samples-per-class", type=int, default=50,
-                         help="Classi con meno campioni di questo valore vengono escluse")
+                         help="Classes with fewer samples than this value are excluded")
     args = parser.parse_args()
 
-    scaler_output = args.scaler_output or os.path.join(
-        os.path.dirname(args.output) or ".", "scaler.joblib"
+    validate_args(args)
+
+    resolved_dataset = resolve_path(args.dataset, ML_DIR)
+    resolved_output = resolve_path(args.output, ML_DIR / "model.joblib")
+    resolved_scaler_output = (
+        resolve_path(args.scaler_output, Path(args.output).parent / "scaler.joblib")
+        if args.scaler_output is not None
+        else Path(resolved_output).parent / "scaler.joblib"
     )
 
-    # -- Caricamento e preparazione dati --------------------------------
-    raw_df = load_dataset(args.dataset)
+    # -- Data loading and preparation -------------------------------------
+    raw_df = load_dataset(resolved_dataset)
     reduced_df = build_reduced_features(raw_df)
     reduced_df = clean_dataset(reduced_df)
 
-    print_class_distribution(reduced_df["Label"], "Distribuzione classi (prima del filtro)")
+    print_class_distribution(reduced_df["Label"], "Class distribution (before filtering)")
 
-    # Scarta classi troppo rare: con pochissimi campioni la stratificazione
-    # e la valutazione per classe non sono affidabili
+    # Discard classes that are too rare: with too few samples, stratification
+    # and per-class evaluation are not reliable.
     class_counts = reduced_df["Label"].value_counts()
     valid_classes = class_counts[class_counts >= args.min_samples_per_class].index
     excluded = set(class_counts.index) - set(valid_classes)
     if excluded:
-        print(f"\nClassi escluse per scarsità di campioni (< {args.min_samples_per_class}): {excluded}")
+        print(f"\nClasses excluded due to insufficient samples (< {args.min_samples_per_class}): {excluded}")
     reduced_df = reduced_df[reduced_df["Label"].isin(valid_classes)]
 
     X = reduced_df[FEATURE_ORDER]
@@ -198,17 +234,17 @@ def main():
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=args.test_size, random_state=args.random_state, stratify=y
     )
-    print_class_distribution(y_train, "Distribuzione classi (train set)")
+    print_class_distribution(y_train, "Class distribution (train set)")
 
-    # -- Normalizzazione ---------------------------------------------------
-    # Non strettamente necessaria per una Random Forest, ma utile se in
-    # futuro si vuole confrontare con modelli sensibili alla scala (es. MLP)
+    # -- Normalization ----------------------------------------------------
+    # Not strictly necessary for a Random Forest, but useful if in the future
+    # you want to compare with scale-sensitive models (e.g., MLP).
     scaler = StandardScaler()
     X_train_scaled = scaler.fit_transform(X_train)
     X_test_scaled = scaler.transform(X_test)
 
     # -- Training ------------------------------------------------------
-    print("\nTraining Random Forest in corso...")
+    print("\nTraining Random Forest...")
     model = RandomForestClassifier(
         n_estimators=args.n_estimators,
         max_depth=args.max_depth,
@@ -218,7 +254,7 @@ def main():
     )
     model.fit(X_train_scaled, y_train)
 
-    # -- Valutazione -----------------------------------------------------
+    # -- Valutation -----------------------------------------------------
     y_pred = model.predict(X_test_scaled)
 
     print("\n=== Classification report ===")
@@ -230,8 +266,8 @@ def main():
     print(f"Weighted F1: {weighted_f1:.4f}")
 
     labels_sorted = sorted(y.unique())
-    cm_path = os.path.splitext(args.output)[0] + "_confusion_matrix.png"
-    plot_confusion_matrix(y_test, y_pred, labels_sorted, cm_path)
+    cm_path = Path(str(resolved_output)).with_name(Path(str(resolved_output)).stem + "_confusion_matrix.png")
+    plot_confusion_matrix(y_test, y_pred, labels_sorted, str(cm_path))
 
     # -- Feature importance ------------------------------------------------
     print("\n=== Feature importance ===")
@@ -239,12 +275,13 @@ def main():
     for feat, imp in importances:
         print(f"  {feat}: {imp:.4f}")
 
-    # -- Salvataggio -------------------------------------------------------
-    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
-    joblib.dump(model, args.output)
-    joblib.dump(scaler, scaler_output)
-    print(f"\nModello salvato in {args.output}")
-    print(f"Scaler salvato in {scaler_output}")
+    # -- Save outputs ------------------------------------------------------
+    ensure_parent_dir(resolved_output)
+    ensure_parent_dir(resolved_scaler_output)
+    joblib.dump(model, resolved_output)
+    joblib.dump(scaler, resolved_scaler_output)
+    print(f"\nModel saved to {resolved_output}")
+    print(f"Scaler saved to {resolved_scaler_output}")
 
 
 if __name__ == "__main__":

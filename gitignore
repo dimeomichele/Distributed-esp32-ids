@@ -1,7 +1,7 @@
-# Credenziali (MAI committare)
+# Credentials (NEVER commit)
 secrets.h
 
-# Dataset (troppo pesante per Git)
+# Dataset (too big for git, it is publicly avaible)
 ml/data/*.csv
 ml/data/*.zip
 
@@ -12,7 +12,7 @@ __pycache__/
 venv/
 *.egg-info/
 
-# Modelli generati (rimuovi queste righe se vuoi versionarli, se piccoli)
+# Generated models (to decide)
 ml/*.joblib
 ml/*_confusion_matrix.png
 
