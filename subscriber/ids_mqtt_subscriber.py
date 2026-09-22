@@ -1,46 +1,42 @@
 """
-IDS - MQTT subscriber + ML inference
-=====================================
+IDS - MQTT subscriber + ML inference (TensorFlow/Keras)
 
-Receives the flow features computed by the ESP32 from the MQTT broker
-(published as JSON on a dedicated topic), runs inference with an ML model
-already trained offline on CICIDS2017, and logs/alerts based on the
-classification result.
+Receives flow features from the MQTT broker calculated by the ESP32
+(published as JSON on a dedicated topic), runs inference with a Keras model
+pretrained offline on CICIDS2017 (train.py), and generates logs/alerts based
+on the classification.
 
 Requirements:
-    pip install paho-mqtt scikit-learn joblib pandas
+    pip install paho-mqtt tensorflow joblib numpy
 
-Before using this script:
-    1. Train the model on CICIDS2017 (e.g., RandomForestClassifier)
-    2. Save it with joblib: joblib.dump(model, "model.joblib")
-    3. Save the scaler as well (if used) and the feature list in the correct order
+Before using this script, run train.py: it generates model.keras,
+scaler.joblib, and label_encoder.joblib in the same folder.
 """
 
 import json
 import logging
-from pathlib import Path
+import os
 
 import joblib
 import numpy as np
 import paho.mqtt.client as mqtt
+import tensorflow as tf
 
-# ---------------------------------------------------------------------------
-# Config
-# ---------------------------------------------------------------------------
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# Configuration
 
-MQTT_BROKER = "localhost"
+MQTT_BROKER = "localhost"      # MQTT broker address
 MQTT_PORT = 1883
 MQTT_TOPIC = "ids/esp32/features"
 MQTT_CLIENT_ID = "ids-inference-subscriber"
 
-MODEL_PATH = "model.joblib"
-SCALER_PATH = "scaler.joblib"  # None if no scaler was used during training
+MODEL_PATH = "ml/model.keras"
+SCALER_PATH = "ml/scaler.joblib"
+LABEL_ENCODER_PATH = "ml/label_encoder.joblib"
 
-# EXACT feature order required by the model.
-# It must match the ones used during training (after reduced feature
-# selection) and the ones the ESP32 sends in the JSON payload.
+# Exact feature order required by the model.
+# It must match the features used during training (after the reduced feature
+# selection) and the ones sent by the ESP32 in the JSON payload.
 FEATURE_ORDER = [
     "flow_duration",
     "packet_count",
@@ -52,103 +48,98 @@ FEATURE_ORDER = [
     "iat_std",
 ]
 
-LOG_FILE = PROJECT_ROOT / "ids_alerts.log"
+LOG_FILE = "ids_alerts.log"
 
 
-def resolve_artifact_path(path_value: str | Path | None, default_name: str) -> Path:
-    """Resolve model and scaler paths relative to the project root."""
-    if path_value is None:
-        return PROJECT_ROOT / default_name
-    candidate = Path(path_value)
-    if not candidate.is_absolute():
-        candidate = PROJECT_ROOT / candidate
-    return candidate
+# Logging
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()],
+)
+logger = logging.getLogger("ids")
 
-def configure_logger(log_path: str | Path = LOG_FILE) -> logging.Logger:
-    """Create a logger without duplicating handlers on repeated imports or runs."""
-    logger = logging.getLogger("ids")
-    logger.setLevel(logging.INFO)
-    logger.handlers.clear()
-
-    formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
-    file_handler = logging.FileHandler(log_path)
-    file_handler.setFormatter(formatter)
-    logger.addHandler(file_handler)
-
-    stream_handler = logging.StreamHandler()
-    stream_handler.setFormatter(formatter)
-    logger.addHandler(stream_handler)
-    return logger
-
-
-logger = configure_logger(LOG_FILE)
 model = None
 scaler = None
+label_encoder = None
 
 
-def load_model_and_scaler(model_path: str | Path | None = None, scaler_path: str | Path | None = None):
-    """Load the ML model and optional scaler from files resolved relative to the project root."""
-    resolved_model_path = resolve_artifact_path(model_path, MODEL_PATH)
-    if not resolved_model_path.exists():
-        raise FileNotFoundError(f"Model file not found: {resolved_model_path}")
+# Load model artifacts
 
-    logger.info("Loading model from %s", resolved_model_path)
-    model = joblib.load(resolved_model_path)
+def load_model_artifacts(model_path: str = MODEL_PATH,
+                        scaler_path: str = SCALER_PATH,
+                        label_encoder_path: str = LABEL_ENCODER_PATH):
+    """Loads the trained model, scaler, and label encoder if they exist."""
+    global model, scaler, label_encoder
 
-    resolved_scaler_path = resolve_artifact_path(scaler_path, SCALER_PATH)
-    scaler = None
-    if resolved_scaler_path.exists():
-        scaler = joblib.load(resolved_scaler_path)
-        logger.info("Scaler loaded from %s", resolved_scaler_path)
-    else:
-        logger.info("No scaler found; assuming input is already normalized or not required")
+    if not os.path.exists(model_path):
+        raise FileNotFoundError(f"Model file not found: {model_path}")
+    if not os.path.exists(scaler_path):
+        raise FileNotFoundError(f"Scaler file not found: {scaler_path}")
+    if not os.path.exists(label_encoder_path):
+        raise FileNotFoundError(f"Label encoder file not found: {label_encoder_path}")
 
-    return model, scaler
+    logger.info("Loading model from %s", model_path)
+    model = tf.keras.models.load_model(model_path)
+
+    logger.info("Loading scaler from %s", scaler_path)
+    scaler = joblib.load(scaler_path)
+
+    logger.info("Loading label encoder from %s", label_encoder_path)
+    label_encoder = joblib.load(label_encoder_path)
+    return model, scaler, label_encoder
 
 
-# ---------------------------------------------------------------------------
+try:
+    load_model_artifacts()
+except FileNotFoundError:
+    logger.warning("Model artifacts not found yet; they will be loaded when the subscriber starts.")
+
+
 # Core functions
-# ---------------------------------------------------------------------------
 
-def build_feature_vector(payload: dict, scaler=None, feature_order: list[str] | None = None) -> np.ndarray:
-    """Build a numpy feature vector ordered to match the trained model."""
-    ordered_features = feature_order or FEATURE_ORDER
-
-    missing = [feat for feat in ordered_features if feat not in payload]
-    if missing:
-        raise KeyError(f"Missing required feature(s) in payload: {missing}")
-
-    values = [float(payload[feat]) for feat in ordered_features]
+def build_feature_vector(payload: dict, scaler=None) -> np.ndarray:
+    """Converts the received JSON dictionary into a NumPy vector ordered by
+    FEATURE_ORDER. Raises KeyError if an expected feature is missing."""
+    try:
+        values = [float(payload[feat]) for feat in FEATURE_ORDER]
+    except KeyError as e:
+        raise KeyError(f"Missing feature in payload: {e}")
     vector = np.array(values, dtype=np.float64).reshape(1, -1)
     if scaler is not None:
         vector = scaler.transform(vector)
     return vector
 
 
-def payload_to_features(payload: dict, scaler=None) -> np.ndarray:
-    """Backward-compatible alias for feature conversion."""
-    return build_feature_vector(payload, scaler=scaler)
+def payload_to_features(payload: dict) -> np.ndarray:
+    """Backward-compatible wrapper around build_feature_vector."""
+    return build_feature_vector(payload)
 
 
-def classify(vector: np.ndarray, model=None):
-    """Runs inference and returns (label, confidence)."""
-    model = model or globals().get("model")
+def classify(vector: np.ndarray):
+    """Runs inference and returns (label, confidence).
+
+    The Keras model returns a probability vector (softmax) for all classes;
+    the class with the highest probability is selected and converted back to the
+    original text label through the label encoder saved during training.
+    """
     if model is None:
-        raise RuntimeError("No model is loaded; call load_model_and_scaler() before inference.")
+        raise RuntimeError("Model is not loaded. Run load_model_artifacts() first.")
+    if label_encoder is None:
+        raise RuntimeError("Label encoder is not loaded. Run load_model_artifacts() first.")
 
-    prediction = model.predict(vector)[0]
-    confidence = None
-    if hasattr(model, "predict_proba"):
-        proba = model.predict_proba(vector)[0]
-        confidence = float(np.max(proba))
-    return prediction, confidence
+    proba = model.predict(vector, verbose=0)[0]
+    class_idx = int(np.argmax(proba))
+    label = label_encoder.inverse_transform([class_idx])[0]
+    confidence = float(proba[class_idx])
+    return label, confidence
 
 
-def handle_message(payload: dict, source: str | None = None, model=None, scaler=None):
-    """Full pipeline: parsing -> inference -> log/alert."""
+def handle_message(payload: dict, source: str | None = None):
+    """Complete pipeline: parse -> inference -> log/alert."""
     vector = build_feature_vector(payload, scaler=scaler)
-    label, confidence = classify(vector, model=model)
+    label, confidence = classify(vector)
 
     device = source or payload.get("device_id", "unknown")
     conf_str = f"{confidence:.2%}" if confidence is not None else "n/d"
@@ -162,9 +153,8 @@ def handle_message(payload: dict, source: str | None = None, model=None, scaler=
         )
 
 
-# ---------------------------------------------------------------------------
-# MQTT callback
-# ---------------------------------------------------------------------------
+
+# MQTT callbacks
 
 def on_connect(client, userdata, flags, reason_code, properties=None):
     if reason_code == 0:
@@ -186,22 +176,23 @@ def on_message(client, userdata, msg):
         handle_message(payload)
     except KeyError as e:
         logger.error("Error in received features: %s", e)
-    except Exception as e:  # do not block the subscriber for a single error
+    except Exception as e:  # does not block the subscriber for one single error
         logger.exception("Unexpected error during classification: %s", e)
 
 
 def on_disconnect(client, userdata, reason_code, properties=None):
-    logger.warning("Disconnected from broker (reason_code=%s), reconnecting...", reason_code)
+    logger.warning("Disconnected from broker (reason_code=%s), retrying...", reason_code)
 
 
-# ---------------------------------------------------------------------------
+
 # Startup
-# ---------------------------------------------------------------------------
 
 def main():
-    global model, scaler
-
-    model, scaler = load_model_and_scaler()
+    try:
+        load_model_artifacts()
+    except FileNotFoundError as exc:
+        logger.error("%s", exc)
+        raise
 
     client = mqtt.Client(
         client_id=MQTT_CLIENT_ID,
@@ -220,4 +211,4 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        logger.info("Shutdown requested by user")
+        logger.info("Shutdown requested by the user")

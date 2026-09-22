@@ -1,73 +1,45 @@
 """
+IDS - Model training with TensorFlow/Keras on CICIDS2017
+=================================================================
 
-IDS - Training on CICIDS2017 (reduced feature set for ESP32)
+Loads the CICIDS2017 CSV files, selects only the
+8 features that the ESP32 can actually compute in promiscuous mode on an
+encrypted network, trains a multiclass neural network (MLP) with
+TensorFlow/Keras, and saves the model, scaler, and label encoder ready for
+the MQTT subscriber.
 
+Usage:
+    python train.py --dataset ml/data/ --output ml/model.keras
+
+Requirements:
+    pip install pandas scikit-learn tensorflow joblib matplotlib numpy
 """
 
 import argparse
 import glob
 import os
-from pathlib import Path
 
 import joblib
 import matplotlib
-matplotlib.use("Agg")  # save on file, no GUI
+matplotlib.use("Agg")  # save on file 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
+import tensorflow as tf
 from sklearn.metrics import classification_report, confusion_matrix, f1_score
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-ML_DIR = PROJECT_ROOT / "ml"
-
-
-def resolve_path(path_value: str | os.PathLike | None, fallback: str | Path) -> Path:
-    """Resolve relative paths against the working directory, then project root as fallback."""
-    if path_value is None:
-        return Path(fallback)
-
-    candidate = Path(path_value)
-    if candidate.is_absolute():
-        return candidate
-
-    if candidate.exists():
-        return candidate
-
-    project_candidate = PROJECT_ROOT / candidate
-    if project_candidate.exists():
-        return project_candidate
-
-    return candidate
-
-
-def ensure_parent_dir(path: str | os.PathLike) -> Path:
-    resolved = Path(path)
-    resolved.parent.mkdir(parents=True, exist_ok=True)
-    return resolved
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.utils.class_weight import compute_class_weight
 
 # ---------------------------------------------------------------------------
 # Mapping: feature name used by the ESP32 firmware -> original column in the
-# CICIDS2017 CSV (CICFlowMeter). Original names often have a leading space;
-# that is handled by stripping column names below.
+# CICIDS2017 (CICFlowMeter) CSV. Column names often have a leading space;
+# this is handled by stripping column names below.
 # ---------------------------------------------------------------------------
-
-FEATURE_MAPPING = {
-    "flow_duration": "Flow Duration",       # expressed in microseconds in the original CSV, ESP32 publishes it in seconds
-    "packet_count": None,                   # Fwd + Bwd packets
-    "bytes_per_sec": "Flow Bytes/s",
-    "packets_per_sec": "Flow Packets/s",
-    "pkt_len_mean": "Packet Length Mean",
-    "pkt_len_std": "Packet Length Std",
-    "iat_mean": "Flow IAT Mean",
-    "iat_std": "Flow IAT Std",
-}
 
 LABEL_COLUMN = "Label"
 
-# Should be identical to the order used in ids_mqtt_subscriber.py
+# Must match EXACTLY the order used in ids_mqtt_subscriber.py
 FEATURE_ORDER = [
     "flow_duration",
     "packet_count",
@@ -80,24 +52,23 @@ FEATURE_ORDER = [
 ]
 
 
-def load_dataset(data_dir: str | os.PathLike) -> pd.DataFrame:
-    """Loads and concatenates all CICIDS2017 CSV files in the folder."""
-    data_path = resolve_path(data_dir, ML_DIR)
-    csv_files = sorted(data_path.glob("*.csv"))
+def load_dataset(data_dir: str) -> pd.DataFrame:
+    """Load and concatenate all CICIDS2017 CSV files in the directory."""
+    csv_files = sorted(glob.glob(os.path.join(data_dir, "*.csv")))
     if not csv_files:
         raise FileNotFoundError(
-            f"No CSV files found in {data_path}. "
+            f"No CSV files found in {data_dir}. "
             "Download MachineLearningCSV.zip from unb.ca/cic/datasets/ids-2017.html "
-            "and extract the CSV files into this folder."
+            "and extract the CSV files into this directory."
         )
 
-    print(f"Found {len(csv_files)} CSV files in {data_path}, loading...")
+    print(f"Found {len(csv_files)} CSV files, loading them...")
     frames = []
     for f in csv_files:
         df = pd.read_csv(f, encoding="latin1", low_memory=False)
         df.columns = df.columns.str.strip()  # remove leading/trailing spaces
         frames.append(df)
-        print(f"  {f.name}: {len(df)} rows")
+        print(f"  {os.path.basename(f)}: {len(df)} rows")
 
     full_df = pd.concat(frames, ignore_index=True)
     print(f"Total: {len(full_df)} rows")
@@ -105,21 +76,22 @@ def load_dataset(data_dir: str | os.PathLike) -> pd.DataFrame:
 
 
 def build_reduced_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Selects and renames columns according to FEATURE_MAPPING, computing
-    packet_count as the sum of forward and backward packets."""
-    missing = [
-        col for feat, col in FEATURE_MAPPING.items()
-        if col is not None and col not in df.columns
+    """Select and rename columns, compute packet_count as the sum of forward
+    and backward packets, and convert flow_duration to seconds."""
+    required_raw = [
+        "Flow Duration", "Total Fwd Packets", "Total Backward Packets",
+        "Flow Bytes/s", "Flow Packets/s", "Packet Length Mean",
+        "Packet Length Std", "Flow IAT Mean", "Flow IAT Std", LABEL_COLUMN,
     ]
+    missing = [c for c in required_raw if c not in df.columns]
     if missing:
         raise KeyError(f"Expected columns not found in CSV: {missing}")
 
     reduced = pd.DataFrame()
 
-    # flow_duration: expressed in microseconds in the original CSV, but
-    # ESP32 publishes it in seconds -> conversion for consistency
+    # CICFlowMeter expresses duration in microseconds, while the ESP32
+    # firmware publishes duration in seconds -> convert for consistency.
     reduced["flow_duration"] = df["Flow Duration"] / 1_000_000.0
-
     reduced["packet_count"] = df["Total Fwd Packets"] + df["Total Backward Packets"]
     reduced["bytes_per_sec"] = df["Flow Bytes/s"]
     reduced["packets_per_sec"] = df["Flow Packets/s"]
@@ -130,17 +102,30 @@ def build_reduced_features(df: pd.DataFrame) -> pd.DataFrame:
 
     reduced["Label"] = df[LABEL_COLUMN].str.strip()
 
+    """ 
+    Known encoding issue in the original CICIDS2017 CSV: some "Web Attack"
+    labels contain a corrupted character instead of the dash. Normalize them
+    here to avoid inconsistent labels in plots and reports.
+    """
+    reduced["Label"] = reduced["Label"].str.replace(
+        r"Web Attack.*Brute Force", "Web Attack - Brute Force", regex=True
+    )
+    reduced["Label"] = reduced["Label"].str.replace(
+        r"Web Attack.*XSS", "Web Attack - XSS", regex=True
+    )
+    reduced["Label"] = reduced["Label"].str.replace(
+        r"Web Attack.*Sql Injection", "Web Attack - SQL Injection", regex=True
+    )
+
     return reduced
 
 
 def clean_dataset(df: pd.DataFrame) -> pd.DataFrame:
-    """Removes NaN, infinite values, and duplicates, which are common in CICIDS2017 CSVs."""
+    """Remove NaN values, infinities, and duplicates common in CICIDS2017."""
     before = len(df)
-
     df = df.replace([np.inf, -np.inf], np.nan)
     df = df.dropna()
     df = df.drop_duplicates()
-
     after = len(df)
     print(f"Data cleaning: {before} -> {after} rows ({before - after} removed)")
     return df
@@ -153,34 +138,54 @@ def print_class_distribution(y: pd.Series, title: str):
         print(f"  {label}: {count} ({count / len(y):.2%})")
 
 
-def validate_args(args: argparse.Namespace):
-    """Validate training arguments to fail early with clear messages."""
-    if not 0.0 < args.test_size < 1.0:
-        raise ValueError("--test-size must be between 0 and 1 (exclusive).")
-    if args.min_samples_per_class < 1:
-        raise ValueError("--min-samples-per-class must be at least 1.")
-    if args.n_estimators < 1:
-        raise ValueError("--n-estimators must be at least 1.")
+def build_model(input_dim: int, num_classes: int) -> tf.keras.Model:
+    """Simple MLP with two dense hidden layers, suitable for 8 tabular features.
+    With so few input features, a deeper network tends to overfit without
+    meaningful accuracy gains."""
+    model = tf.keras.Sequential([
+        tf.keras.layers.Input(shape=(input_dim,)),
+        tf.keras.layers.Dense(64, activation="relu"),
+        tf.keras.layers.Dense(32, activation="relu"),
+        tf.keras.layers.Dense(num_classes, activation="softmax"),
+    ])
+    model.compile(
+        optimizer="adam",
+        loss="sparse_categorical_crossentropy",
+        metrics=["accuracy"],
+    )
+    return model
 
 
 def plot_confusion_matrix(y_true, y_pred, labels, output_path: str):
-    cm = confusion_matrix(y_true, y_pred, labels=labels)
+    """Row-normalized matrix (percentage of each actual class), rather than
+    raw counts. With such imbalanced classes (BENIGN has many more examples
+    than rare classes), absolute counts make cells outside BENIGN unreadable.
+    Row normalization shows the percentage of correct and incorrect
+    predictions for each actual class, which is standard for imbalanced data."""
+    cm_counts = confusion_matrix(y_true, y_pred, labels=range(len(labels)))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        cm_pct = cm_counts.astype(float) / cm_counts.sum(axis=1, keepdims=True) * 100
+    cm_pct = np.nan_to_num(cm_pct)  # classes absent from the test set -> 0
+
     fig, ax = plt.subplots(figsize=(max(8, len(labels) * 0.9), max(6, len(labels) * 0.8)))
-    im = ax.imshow(cm, cmap="Greens")
+    im = ax.imshow(cm_pct, cmap="Greens", vmin=0, vmax=100)
     ax.set_xticks(range(len(labels)))
     ax.set_yticks(range(len(labels)))
     ax.set_xticklabels(labels, rotation=45, ha="right")
     ax.set_yticklabels(labels)
     ax.set_xlabel("Predicted")
     ax.set_ylabel("Actual")
-    ax.set_title("Confusion Matrix")
+    ax.set_title("Confusion Matrix (% per actual class)")
 
     for i in range(len(labels)):
         for j in range(len(labels)):
-            ax.text(j, i, cm[i, j], ha="center", va="center",
-                     color="white" if cm[i, j] > cm.max() / 2 else "black", fontsize=8)
+            # Show both the percentage and absolute count so the number of
+            # actual examples is not lost.
+            text = f"{cm_pct[i, j]:.1f}%\n({cm_counts[i, j]})"
+            ax.text(j, i, text, ha="center", va="center",
+                     color="white" if cm_pct[i, j] > 50 else "black", fontsize=7)
 
-    fig.colorbar(im)
+    fig.colorbar(im, label="% of actual class")
     fig.tight_layout()
     fig.savefig(output_path, dpi=150)
     plt.close(fig)
@@ -188,38 +193,34 @@ def plot_confusion_matrix(y_true, y_pred, labels, output_path: str):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Training IDS model on CICIDS2017 (reduced features)")
-    parser.add_argument("--dataset", required=True, help="Folder containing CICIDS2017 CSV files")
-    parser.add_argument("--output", default=str(ML_DIR / "model.joblib"), help="Output path for the model")
-    parser.add_argument("--scaler-output", default=None,
-                         help="Output path for the scaler (default: next to the model)")
-    parser.add_argument("--test-size", type=float, default=0.2, help="Fraction of data for the test set")
-    parser.add_argument("--n-estimators", type=int, default=200, help="Number of trees in the Random Forest")
-    parser.add_argument("--max-depth", type=int, default=None, help="Maximum tree depth")
+    parser = argparse.ArgumentParser(description="Train an IDS model with TensorFlow/Keras on CICIDS2017")
+    parser.add_argument("--dataset", required=True, help="Directory containing the CICIDS2017 CSV files")
+    parser.add_argument("--output", default="model.keras", help="Model output path (.keras)")
+    parser.add_argument("--scaler-output", default=None, help="Scaler output path")
+    parser.add_argument("--label-encoder-output", default=None, help="Label encoder output path")
+    parser.add_argument("--test-size", type=float, default=0.2)
+    parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--random-state", type=int, default=42)
     parser.add_argument("--min-samples-per-class", type=int, default=50,
-                         help="Classes with fewer samples than this value are excluded")
+                         help="Exclude classes with fewer samples than this value")
+    parser.add_argument("--checkpoint-dir", default=None,
+                         help="Directory for model checkpoints (default: next to --output)")
     args = parser.parse_args()
 
-    validate_args(args)
+    out_dir = os.path.dirname(args.output) or "."
+    scaler_output = args.scaler_output or os.path.join(out_dir, "scaler.joblib")
+    label_encoder_output = args.label_encoder_output or os.path.join(out_dir, "label_encoder.joblib")
+    checkpoint_dir = args.checkpoint_dir or os.path.join(out_dir, "checkpoints")
+    os.makedirs(checkpoint_dir, exist_ok=True)
 
-    resolved_dataset = resolve_path(args.dataset, ML_DIR)
-    resolved_output = resolve_path(args.output, ML_DIR / "model.joblib")
-    resolved_scaler_output = (
-        resolve_path(args.scaler_output, Path(args.output).parent / "scaler.joblib")
-        if args.scaler_output is not None
-        else Path(resolved_output).parent / "scaler.joblib"
-    )
-
-    # -- Data loading and preparation -------------------------------------
-    raw_df = load_dataset(resolved_dataset)
+    # -- Load and prepare data --------------------------------------------
+    raw_df = load_dataset(args.dataset)
     reduced_df = build_reduced_features(raw_df)
     reduced_df = clean_dataset(reduced_df)
 
     print_class_distribution(reduced_df["Label"], "Class distribution (before filtering)")
 
-    # Discard classes that are too rare: with too few samples, stratification
-    # and per-class evaluation are not reliable.
     class_counts = reduced_df["Label"].value_counts()
     valid_classes = class_counts[class_counts >= args.min_samples_per_class].index
     excluded = set(class_counts.index) - set(valid_classes)
@@ -227,61 +228,111 @@ def main():
         print(f"\nClasses excluded due to insufficient samples (< {args.min_samples_per_class}): {excluded}")
     reduced_df = reduced_df[reduced_df["Label"].isin(valid_classes)]
 
-    X = reduced_df[FEATURE_ORDER]
-    y = reduced_df["Label"]
+    X = reduced_df[FEATURE_ORDER].values
+    y_raw = reduced_df["Label"].values
+
+    # -- Encode labels -------------------------------------------------
+    # Keras requires numeric targets, not strings: LabelEncoder maps each
+    # class to an integer and must be saved to decode predictions during
+    # inference (the subscriber uses inverse_transform).
+    label_encoder = LabelEncoder()
+    y = label_encoder.fit_transform(y_raw)
+    class_names = label_encoder.classes_
+    print(f"\nEncoded classes: {dict(enumerate(class_names))}")
 
     # -- Split train/test -------------------------------------------------
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=args.test_size, random_state=args.random_state, stratify=y
     )
-    print_class_distribution(y_train, "Class distribution (train set)")
 
-    # -- Normalization ----------------------------------------------------
-    # Not strictly necessary for a Random Forest, but useful if in the future
-    # you want to compare with scale-sensitive models (e.g., MLP).
+    # -- Normalization ---------------------------------------------------
+    # Unlike a Random Forest, a neural network is sensitive to feature scale:
+    # without normalization, the optimizer may converge poorly or not at all.
+    # The scaler must be fit ONLY on the training set.
     scaler = StandardScaler()
     X_train_scaled = scaler.fit_transform(X_train)
     X_test_scaled = scaler.transform(X_test)
 
-    # -- Training ------------------------------------------------------
-    print("\nTraining Random Forest...")
-    model = RandomForestClassifier(
-        n_estimators=args.n_estimators,
-        max_depth=args.max_depth,
-        class_weight="balanced",
-        n_jobs=-1,
-        random_state=args.random_state,
-    )
-    model.fit(X_train_scaled, y_train)
+    # -- Class weights (equivalent to sklearn's class_weight="balanced") --
+    weights = compute_class_weight("balanced", classes=np.unique(y_train), y=y_train)
+    class_weight_dict = dict(enumerate(weights))
+    print("\nClass weights:", class_weight_dict)
 
-    # -- Valutation -----------------------------------------------------
-    y_pred = model.predict(X_test_scaled)
+    # -- Build and train the model ----------------------------------------
+    model = build_model(input_dim=X_train_scaled.shape[1], num_classes=len(class_names))
+    model.summary()
+
+    early_stop = tf.keras.callbacks.EarlyStopping(
+        monitor="val_loss", patience=5, restore_best_weights=True
+    )
+
+    """
+    Explicit disk checkpoint: unlike EarlyStopping, which keeps the best
+    weights only in memory until training ends, this saves the model each
+    time val_loss improves. The best result remains recoverable if training
+    is interrupted by a crash or accidental closure.
+    checkpoint_path = os.path.join(checkpoint_dir, "best_model.keras") 
+    """
+    checkpoint = tf.keras.callbacks.ModelCheckpoint(
+        filepath=checkpoint_path,
+        monitor="val_loss",
+        save_best_only=True,
+        verbose=1,
+    )
+
+    print("\nTraining in progress...")
+    history = model.fit(
+        X_train_scaled, y_train,
+        validation_data=(X_test_scaled, y_test),
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        class_weight=class_weight_dict,
+        callbacks=[early_stop, checkpoint],
+        verbose=2,
+    )
+
+    # Evaluation
+    y_pred_proba = model.predict(X_test_scaled)
+    y_pred = np.argmax(y_pred_proba, axis=1)
 
     print("\n=== Classification report ===")
-    print(classification_report(y_test, y_pred, zero_division=0))
+    print(classification_report(y_test, y_pred, target_names=class_names, zero_division=0))
 
     macro_f1 = f1_score(y_test, y_pred, average="macro", zero_division=0)
     weighted_f1 = f1_score(y_test, y_pred, average="weighted", zero_division=0)
     print(f"Macro F1: {macro_f1:.4f}")
     print(f"Weighted F1: {weighted_f1:.4f}")
 
-    labels_sorted = sorted(y.unique())
-    cm_path = Path(str(resolved_output)).with_name(Path(str(resolved_output)).stem + "_confusion_matrix.png")
-    plot_confusion_matrix(y_test, y_pred, labels_sorted, str(cm_path))
+    cm_path = os.path.splitext(args.output)[0] + "_confusion_matrix.png"
+    plot_confusion_matrix(y_test, y_pred, class_names, cm_path)
 
-    # -- Feature importance ------------------------------------------------
-    print("\n=== Feature importance ===")
-    importances = sorted(zip(FEATURE_ORDER, model.feature_importances_), key=lambda x: -x[1])
-    for feat, imp in importances:
-        print(f"  {feat}: {imp:.4f}")
+    # Training curves
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+    axes[0].plot(history.history["loss"], label="train")
+    axes[0].plot(history.history["val_loss"], label="val")
+    axes[0].set_title("Loss")
+    axes[0].set_xlabel("Epoch")
+    axes[0].legend()
+    axes[1].plot(history.history["accuracy"], label="train")
+    axes[1].plot(history.history["val_accuracy"], label="val")
+    axes[1].set_title("Accuracy")
+    axes[1].set_xlabel("Epoch")
+    axes[1].legend()
+    fig.tight_layout()
+    curves_path = os.path.splitext(args.output)[0] + "_training_curves.png"
+    fig.savefig(curves_path, dpi=150)
+    plt.close(fig)
+    print(f"Training curves saved to {curves_path}")
 
-    # -- Save outputs ------------------------------------------------------
-    ensure_parent_dir(resolved_output)
-    ensure_parent_dir(resolved_scaler_output)
-    joblib.dump(model, resolved_output)
-    joblib.dump(scaler, resolved_scaler_output)
-    print(f"\nModel saved to {resolved_output}")
-    print(f"Scaler saved to {resolved_scaler_output}")
+    # Save artifacts
+    os.makedirs(out_dir, exist_ok=True)
+    model.save(args.output)
+    joblib.dump(scaler, scaler_output)
+    joblib.dump(label_encoder, label_encoder_output)
+    print(f"\nModel saved to {args.output}")
+    print(f"Best-epoch checkpoint also saved to {checkpoint_path}")
+    print(f"Scaler saved to {scaler_output}")
+    print(f"Label encoder saved to {label_encoder_output}")
 
 
 if __name__ == "__main__":
