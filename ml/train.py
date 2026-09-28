@@ -179,8 +179,7 @@ def plot_confusion_matrix(y_true, y_pred, labels, output_path: str):
 
     for i in range(len(labels)):
         for j in range(len(labels)):
-            # Show both the percentage and absolute count so the number of
-            # actual examples is not lost.
+            # Show both the percentage and absolute count so the number of actual examples is not lost.
             text = f"{cm_pct[i, j]:.1f}%\n({cm_counts[i, j]})"
             ax.text(j, i, text, ha="center", va="center",
                      color="white" if cm_pct[i, j] > 50 else "black", fontsize=7)
@@ -214,7 +213,7 @@ def main():
     checkpoint_dir = args.checkpoint_dir or os.path.join(out_dir, "checkpoints")
     os.makedirs(checkpoint_dir, exist_ok=True)
 
-    # -- Load and prepare data --------------------------------------------
+    # Load and prepare data 
     raw_df = load_dataset(args.dataset)
     reduced_df = build_reduced_features(raw_df)
     reduced_df = clean_dataset(reduced_df)
@@ -231,7 +230,7 @@ def main():
     X = reduced_df[FEATURE_ORDER].values
     y_raw = reduced_df["Label"].values
 
-    # -- Encode labels -------------------------------------------------
+    # Encode labels
     # Keras requires numeric targets, not strings: LabelEncoder maps each
     # class to an integer and must be saved to decode predictions during
     # inference (the subscriber uses inverse_transform).
@@ -240,12 +239,12 @@ def main():
     class_names = label_encoder.classes_
     print(f"\nEncoded classes: {dict(enumerate(class_names))}")
 
-    # -- Split train/test -------------------------------------------------
+    # Split train/test 
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=args.test_size, random_state=args.random_state, stratify=y
     )
 
-    # -- Normalization ---------------------------------------------------
+    # Normalization 
     # Unlike a Random Forest, a neural network is sensitive to feature scale:
     # without normalization, the optimizer may converge poorly or not at all.
     # The scaler must be fit ONLY on the training set.
@@ -253,12 +252,12 @@ def main():
     X_train_scaled = scaler.fit_transform(X_train)
     X_test_scaled = scaler.transform(X_test)
 
-    # -- Class weights (equivalent to sklearn's class_weight="balanced") --
+    # Class weights (equivalent to sklearn's class_weight="balanced") 
     weights = compute_class_weight("balanced", classes=np.unique(y_train), y=y_train)
     class_weight_dict = dict(enumerate(weights))
     print("\nClass weights:", class_weight_dict)
 
-    # -- Build and train the model ----------------------------------------
+    # Build and train the model
     model = build_model(input_dim=X_train_scaled.shape[1], num_classes=len(class_names))
     model.summary()
 
