@@ -265,13 +265,8 @@ def main():
         monitor="val_loss", patience=5, restore_best_weights=True
     )
 
-    """
-    Explicit disk checkpoint: unlike EarlyStopping, which keeps the best
-    weights only in memory until training ends, this saves the model each
-    time val_loss improves. The best result remains recoverable if training
-    is interrupted by a crash or accidental closure.
-    checkpoint_path = os.path.join(checkpoint_dir, "best_model.keras") 
-    """
+    # Save the best validation-loss model to disk, even if training is interrupted.
+    checkpoint_path = os.path.join(checkpoint_dir, "best_model.keras")
     checkpoint = tf.keras.callbacks.ModelCheckpoint(
         filepath=checkpoint_path,
         monitor="val_loss",
