@@ -18,6 +18,7 @@ Requirements:
 import argparse
 import glob
 import os
+import re
 
 import joblib
 import matplotlib
@@ -50,6 +51,37 @@ FEATURE_ORDER = [
     "iat_mean",
     "iat_std",
 ]
+
+
+def normalize_label(label: str) -> str:
+    """Normalize corrupted label strings from the CICIDS2017 CSV files.
+
+    Some CSV rows use mojibake instead of a normal dash, such as
+    "Web Attack ï¿½ Brute Force" or "Web Attack ï¿½ XSS". The model should
+    receive canonical names so Brute Force and XSS do not collapse into a
+    single inconsistent label stream.
+    """
+    if pd.isna(label):
+        return str(label)
+
+    normalized = str(label).strip()
+    for bad_char in ["ï¿½", "�", "–", "—", "−", "‑"]:
+        normalized = normalized.replace(bad_char, "-")
+
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    normalized = re.sub(r"\s*-\s*", " - ", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+
+    lower = normalized.lower()
+    if "web attack" in lower:
+        if "brute" in lower:
+            return "Web Attack - Brute Force"
+        if "xss" in lower:
+            return "Web Attack - XSS"
+        if "sql" in lower or "injection" in lower:
+            return "Web Attack - SQL Injection"
+
+    return normalized
 
 
 def load_dataset(data_dir: str) -> pd.DataFrame:
@@ -100,23 +132,7 @@ def build_reduced_features(df: pd.DataFrame) -> pd.DataFrame:
     reduced["iat_mean"] = df["Flow IAT Mean"]
     reduced["iat_std"] = df["Flow IAT Std"]
 
-    reduced["Label"] = df[LABEL_COLUMN].str.strip()
-
-    """ 
-    Known encoding issue in the original CICIDS2017 CSV: some "Web Attack"
-    labels contain a corrupted character instead of the dash. Normalize them
-    here to avoid inconsistent labels in plots and reports.
-    """
-    reduced["Label"] = reduced["Label"].str.replace(
-        r"Web Attack.*Brute Force", "Web Attack - Brute Force", regex=True
-    )
-    reduced["Label"] = reduced["Label"].str.replace(
-        r"Web Attack.*XSS", "Web Attack - XSS", regex=True
-    )
-    reduced["Label"] = reduced["Label"].str.replace(
-        r"Web Attack.*Sql Injection", "Web Attack - SQL Injection", regex=True
-    )
-
+    reduced["Label"] = df[LABEL_COLUMN].astype(str).map(normalize_label)
     return reduced
 
 
