@@ -1,18 +1,5 @@
 """
 IDS - Model training with TensorFlow/Keras on CICIDS2017
-=================================================================
-
-Loads the CICIDS2017 CSV files, selects only the
-8 features that the ESP32 can actually compute in promiscuous mode on an
-encrypted network, trains a multiclass neural network (MLP) with
-TensorFlow/Keras, and saves the model, scaler, and label encoder ready for
-the MQTT subscriber.
-
-Usage:
-    python train.py --dataset ml/data/ --output ml/model.keras
-
-Requirements:
-    pip install pandas scikit-learn tensorflow joblib matplotlib numpy
 """
 
 import argparse
@@ -22,7 +9,7 @@ import re
 
 import joblib
 import matplotlib
-matplotlib.use("Agg")  # save on file 
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -32,47 +19,38 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from sklearn.utils.class_weight import compute_class_weight
 
-# ---------------------------------------------------------------------------
-# Mapping: feature name used by the ESP32 firmware -> original column in the
-# CICIDS2017 (CICFlowMeter) CSV. Column names often have a leading space;
-# this is handled by stripping column names below.
-# ---------------------------------------------------------------------------
 
 LABEL_COLUMN = "Label"
 
-# Must match EXACTLY the order used in ids_mqtt_subscriber.py
 FEATURE_ORDER = [
-    "flow_duration",
-    "packet_count",
-    "bytes_per_sec",
-    "packets_per_sec",
-    "pkt_len_mean",
-    "pkt_len_std",
-    "iat_mean",
-    "iat_std",
+    "flow_duration", "packet_count", "bytes_per_sec", "packets_per_sec",
+    "pkt_len_mean", "pkt_len_std", "iat_mean", "iat_std",
 ]
+
+ATTACK_GROUP_MAP = {
+    "BENIGN": "BENIGN", "Bot": "Bot", "DDoS": "DDoS", "DoS GoldenEye": "DoS",
+    "DoS Hulk": "DoS", "DoS slowloris": "DoS", "DoS Slowhttptest": "DoS",
+    "FTP Patator": "Patator", "SSH Patator": "Patator", "PortScan": "PortScan",
+    "Web Attack Brute Force": "Web Attack", "Web Attack - Brute Force": "Web Attack",
+    "Web Attack XSS": "Web Attack", "Web Attack - XSS": "Web Attack",
+    "Web Attack SQL Injection": "Web Attack", "Web Attack - SQL Injection": "Web Attack",
+}
 
 
 def normalize_label(label: str) -> str:
-    """Normalize corrupted label strings from the CICIDS2017 CSV files.
-
-    Some CSV rows use mojibake instead of a normal dash, such as
-    "Web Attack ï¿½ Brute Force" or "Web Attack ï¿½ XSS". The model should
-    receive canonical names so Brute Force and XSS do not collapse into a
-    single inconsistent label stream.
-    """
     if pd.isna(label):
         return str(label)
 
     normalized = str(label).strip()
-    for bad_char in ["ï¿½", "�", "–", "—", "−", "‑"]:
+
+    for bad_char in ["ï¿½", "�", "–", "—", "−"]:
         normalized = normalized.replace(bad_char, "-")
 
+    normalized = normalized.replace("_", " ")
+    normalized = re.sub(r"\s*[-–—−]\s*", " - ", normalized)
     normalized = re.sub(r"\s+", " ", normalized).strip()
-    normalized = re.sub(r"\s*-\s*", " - ", normalized)
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-
     lower = normalized.lower()
+
     if "web attack" in lower:
         if "brute" in lower:
             return "Web Attack - Brute Force"
@@ -84,265 +62,328 @@ def normalize_label(label: str) -> str:
     return normalized
 
 
-def load_dataset(data_dir: str) -> pd.DataFrame:
-    """Load and concatenate all CICIDS2017 CSV files in the directory."""
-    csv_files = sorted(glob.glob(os.path.join(data_dir, "*.csv")))
-    if not csv_files:
-        raise FileNotFoundError(
-            f"No CSV files found in {data_dir}. "
-            "Download MachineLearningCSV.zip from unb.ca/cic/datasets/ids-2017.html "
-            "and extract the CSV files into this directory."
-        )
-
-    print(f"Found {len(csv_files)} CSV files, loading them...")
-    frames = []
-    for f in csv_files:
-        df = pd.read_csv(f, encoding="latin1", low_memory=False)
-        df.columns = df.columns.str.strip()  # remove leading/trailing spaces
-        frames.append(df)
-        print(f"  {os.path.basename(f)}: {len(df)} rows")
-
-    full_df = pd.concat(frames, ignore_index=True)
-    print(f"Total: {len(full_df)} rows")
-    return full_df
-
-
 def build_reduced_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Select and rename columns, compute packet_count as the sum of forward
-    and backward packets, and convert flow_duration to seconds."""
     required_raw = [
         "Flow Duration", "Total Fwd Packets", "Total Backward Packets",
         "Flow Bytes/s", "Flow Packets/s", "Packet Length Mean",
         "Packet Length Std", "Flow IAT Mean", "Flow IAT Std", LABEL_COLUMN,
     ]
-    missing = [c for c in required_raw if c not in df.columns]
+    missing = [col for col in required_raw if col not in df.columns]
     if missing:
-        raise KeyError(f"Expected columns not found in CSV: {missing}")
+        raise KeyError(f"Expected columns not found: {missing}")
 
-    reduced = pd.DataFrame()
-
-    # CICFlowMeter expresses duration in microseconds, while the ESP32
-    # firmware publishes duration in seconds -> convert for consistency.
-    reduced["flow_duration"] = df["Flow Duration"] / 1_000_000.0
-    reduced["packet_count"] = df["Total Fwd Packets"] + df["Total Backward Packets"]
-    reduced["bytes_per_sec"] = df["Flow Bytes/s"]
-    reduced["packets_per_sec"] = df["Flow Packets/s"]
-    reduced["pkt_len_mean"] = df["Packet Length Mean"]
-    reduced["pkt_len_std"] = df["Packet Length Std"]
-    reduced["iat_mean"] = df["Flow IAT Mean"]
-    reduced["iat_std"] = df["Flow IAT Std"]
-
-    reduced["Label"] = df[LABEL_COLUMN].astype(str).map(normalize_label)
+    reduced = pd.DataFrame(index=df.index)
+    reduced["flow_duration"] = pd.to_numeric(df["Flow Duration"], errors="coerce") / 1_000_000.0
+    reduced["packet_count"] = pd.to_numeric(df["Total Fwd Packets"], errors="coerce") + pd.to_numeric(df["Total Backward Packets"], errors="coerce")
+    reduced["bytes_per_sec"] = pd.to_numeric(df["Flow Bytes/s"], errors="coerce")
+    reduced["packets_per_sec"] = pd.to_numeric(df["Flow Packets/s"], errors="coerce")
+    reduced["pkt_len_mean"] = pd.to_numeric(df["Packet Length Mean"], errors="coerce")
+    reduced["pkt_len_std"] = pd.to_numeric(df["Packet Length Std"], errors="coerce")
+    reduced["iat_mean"] = pd.to_numeric(df["Flow IAT Mean"], errors="coerce")
+    reduced["iat_std"] = pd.to_numeric(df["Flow IAT Std"], errors="coerce")
+    reduced[LABEL_COLUMN] = df[LABEL_COLUMN].astype(str).map(normalize_label)
     return reduced
 
 
+def load_and_reduce_dataset(data_dir: str) -> pd.DataFrame:
+    csv_files = sorted(glob.glob(os.path.join(data_dir, "*.csv")))
+    if not csv_files:
+        raise FileNotFoundError(f"No CSV files found in {data_dir}.")
+    print(f"Found {len(csv_files)} CSV files. Extracting data...")
+
+    frames = []
+    for path in csv_files:
+        df = pd.read_csv(path, encoding="latin1", low_memory=False)
+        df.columns = df.columns.str.strip()
+        reduced_df = build_reduced_features(df)
+        frames.append(reduced_df)
+        print(f"  {os.path.basename(path)}: processed ({len(reduced_df)} rows)")
+
+    full_df = pd.concat(frames, ignore_index=True)
+    print(f"Total reduced dataset: {len(full_df)} rows")
+    return full_df
+
+
 def clean_dataset(df: pd.DataFrame) -> pd.DataFrame:
-    """Remove NaN values, infinities, and duplicates common in CICIDS2017."""
     before = len(df)
     df = df.replace([np.inf, -np.inf], np.nan)
-    df = df.dropna()
+    df = df.dropna(subset=FEATURE_ORDER + [LABEL_COLUMN])
     df = df.drop_duplicates()
+    finite_mask = np.isfinite(df[FEATURE_ORDER].to_numpy(dtype=np.float64)).all(axis=1)
+    df = df.loc[finite_mask].copy()
     after = len(df)
-    print(f"Data cleaning: {before} -> {after} rows ({before - after} removed)")
+    print(f"Cleaning: {before} -> {after} rows ({before - after} removed)")
     return df
 
 
-def print_class_distribution(y: pd.Series, title: str):
+def print_class_distribution(y: pd.Series, title: str) -> None:
     print(f"\n{title}")
     counts = y.value_counts()
     for label, count in counts.items():
         print(f"  {label}: {count} ({count / len(y):.2%})")
 
 
+def group_rare_attack_classes(df: pd.DataFrame) -> pd.DataFrame:
+    grouped = df.copy()
+    grouped[LABEL_COLUMN] = grouped[LABEL_COLUMN].map(ATTACK_GROUP_MAP).fillna(grouped[LABEL_COLUMN])
+    return grouped
+
+
 def build_model(input_dim: int, num_classes: int) -> tf.keras.Model:
-    """Simple MLP with two dense hidden layers, suitable for 8 tabular features.
-    With so few input features, a deeper network tends to overfit without
-    meaningful accuracy gains."""
     model = tf.keras.Sequential([
         tf.keras.layers.Input(shape=(input_dim,)),
-        tf.keras.layers.Dense(64, activation="relu"),
-        tf.keras.layers.Dense(32, activation="relu"),
+        tf.keras.layers.Dense(96, activation="relu", kernel_regularizer=tf.keras.regularizers.l2(1e-4)),
+        tf.keras.layers.Dropout(0.2),
+        tf.keras.layers.Dense(64, activation="relu", kernel_regularizer=tf.keras.regularizers.l2(1e-4)),
+        tf.keras.layers.Dropout(0.2),
         tf.keras.layers.Dense(num_classes, activation="softmax"),
     ])
     model.compile(
-        optimizer="adam",
+        optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
         loss="sparse_categorical_crossentropy",
         metrics=["accuracy"],
     )
     return model
 
 
-def plot_confusion_matrix(y_true, y_pred, labels, output_path: str):
-    """Row-normalized matrix (percentage of each actual class), rather than
-    raw counts. With such imbalanced classes (BENIGN has many more examples
-    than rare classes), absolute counts make cells outside BENIGN unreadable.
-    Row normalization shows the percentage of correct and incorrect
-    predictions for each actual class, which is standard for imbalanced data."""
-    cm_counts = confusion_matrix(y_true, y_pred, labels=range(len(labels)))
-    with np.errstate(invalid="ignore", divide="ignore"):
-        cm_pct = cm_counts.astype(float) / cm_counts.sum(axis=1, keepdims=True) * 100
-    cm_pct = np.nan_to_num(cm_pct)  # classes absent from the test set -> 0
+def plot_confusion_matrices(y_true, y_pred, labels, output_prefix: str) -> None:
+    cm = confusion_matrix(y_true, y_pred, labels=range(len(labels)))
+    row_totals = cm.sum(axis=1, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cm_pct = np.divide(cm.astype(np.float64), row_totals, where=row_totals != 0) * 100.0
+    cm_pct = np.nan_to_num(cm_pct)
 
-    fig, ax = plt.subplots(figsize=(max(8, len(labels) * 0.9), max(6, len(labels) * 0.8)))
-    im = ax.imshow(cm_pct, cmap="Greens", vmin=0, vmax=100)
-    ax.set_xticks(range(len(labels)))
-    ax.set_yticks(range(len(labels)))
-    ax.set_xticklabels(labels, rotation=45, ha="right")
-    ax.set_yticklabels(labels)
-    ax.set_xlabel("Predicted")
-    ax.set_ylabel("Actual")
-    ax.set_title("Confusion Matrix (% per actual class)")
+    n_classes = len(labels)
+    fig_size = max(9, n_classes * 1.15)
+    text_size = 8 if n_classes > 10 else 9
 
-    for i in range(len(labels)):
-        for j in range(len(labels)):
-            # Show both the percentage and absolute count so the number of actual examples is not lost.
-            text = f"{cm_pct[i, j]:.1f}%\n({cm_counts[i, j]})"
-            ax.text(j, i, text, ha="center", va="center",
-                     color="white" if cm_pct[i, j] > 50 else "black", fontsize=7)
+    # 1. Normalized confusion matrix
+    fig, ax = plt.subplots(figsize=(fig_size, fig_size * 0.85))
+    im = ax.imshow(cm_pct, cmap="Blues", vmin=0, vmax=100)
+    
+    ax.set_xticks(range(n_classes))
+    ax.set_yticks(range(n_classes))
+    ax.set_xticklabels(labels, rotation=45, ha="right", rotation_mode="anchor", fontsize=10)
+    ax.set_yticklabels(labels, fontsize=10)
+    ax.set_xlabel("Predicted Class", fontsize=13, labelpad=12)
+    ax.set_ylabel("Actual Class", fontsize=13, labelpad=12)
+    ax.set_title("Normalized Confusion Matrix", fontsize=16, pad=18, fontweight="bold")
 
-    fig.colorbar(im, label="% of actual class")
+    for i in range(n_classes):
+        for j in range(n_classes):
+            percentage, count = cm_pct[i, j], cm[i, j]
+            text_color = "white" if percentage >= 50 else "black"
+            ax.text(j, i, f"{percentage:.1f}%\n(n={count:,})", ha="center", va="center", color=text_color, fontsize=text_size)
+
+    cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+    cbar.set_label("Percentage of actual class", fontsize=11)
+    
     fig.tight_layout()
-    fig.savefig(output_path, dpi=150)
+    normalized_path = f"{output_prefix}_normalized.png"
+    fig.savefig(normalized_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
-    print(f"Confusion matrix saved to {output_path}")
+    print(f"Normalized confusion matrix saved to {normalized_path}")
+
+    # 2. Absolute-count confusion matrix
+    fig, ax = plt.subplots(figsize=(fig_size, fig_size * 0.85))
+    max_count = int(cm.max())
+    im = ax.imshow(cm, cmap="Blues", vmin=0, vmax=max_count if max_count > 0 else 1)
+
+    ax.set_xticks(range(n_classes))
+    ax.set_yticks(range(n_classes))
+    ax.set_xticklabels(labels, rotation=45, ha="right", rotation_mode="anchor", fontsize=10)
+    ax.set_yticklabels(labels, fontsize=10)
+    ax.set_xlabel("Predicted Class", fontsize=13, labelpad=12)
+    ax.set_ylabel("Actual Class", fontsize=13, labelpad=12)
+    ax.set_title("Confusion Matrix - Absolute Counts", fontsize=16, pad=18, fontweight="bold")
+
+    for i in range(n_classes):
+        for j in range(n_classes):
+            count = int(cm[i, j])
+            intensity = count / max_count if max_count > 0 else 0
+            text_color = "white" if intensity >= 0.5 else "black"
+            ax.text(j, i, f"{count:,}", ha="center", va="center", color=text_color, fontsize=text_size, fontweight="bold")
+
+    cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+    cbar.set_label("Number of samples", fontsize=11)
+    
+    fig.tight_layout()
+    counts_path = f"{output_prefix}_counts.png"
+    fig.savefig(counts_path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Count confusion matrix saved to {counts_path}")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Train an IDS model with TensorFlow/Keras on CICIDS2017")
-    parser.add_argument("--dataset", required=True, help="Directory containing the CICIDS2017 CSV files")
-    parser.add_argument("--output", default="model.keras", help="Model output path (.keras)")
+def plot_training_curves(history, output_path: str, test_accuracy: float | None = None) -> None:
+    train_loss = np.asarray(history.history["loss"], dtype=np.float64)
+    val_loss = np.asarray(history.history["val_loss"], dtype=np.float64)
+    train_accuracy = np.asarray(history.history["accuracy"], dtype=np.float64)
+    val_accuracy = np.asarray(history.history["val_accuracy"], dtype=np.float64)
+    epochs = np.arange(1, len(train_loss) + 1)
+    
+    best_epoch_idx = int(np.argmax(val_accuracy))
+    best_epoch = best_epoch_idx + 1
+    best_val_accuracy = val_accuracy[best_epoch_idx]
+
+    fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+    
+    # 1. Loss Subplot
+    axes[0].plot(epochs, train_loss, linewidth=2.5, label="Training Loss", color="#1f77b4")
+    axes[0].plot(epochs, val_loss, linewidth=2.5, label="Validation Loss", color="#ff7f0e")
+    axes[0].set_title("Model Loss During Training", fontsize=16, pad=15, fontweight="bold")
+    axes[0].set_xlabel("Epoch", fontsize=14)
+    axes[0].set_ylabel("Loss", fontsize=14)
+    axes[0].set_xlim(1, len(epochs))
+    axes[0].set_xticks(epochs)
+    axes[0].grid(True, linestyle="--", alpha=0.35)
+    axes[0].legend(fontsize=11, loc="best")
+    axes[0].tick_params(axis="both", labelsize=11)
+
+    # 2. Accuracy Subplot
+    axes[1].plot(epochs, train_accuracy * 100, linewidth=2.5, label="Training Accuracy", color="#1f77b4")
+    axes[1].plot(epochs, val_accuracy * 100, linewidth=2.5, label="Validation Accuracy", color="#ff7f0e")
+    axes[1].scatter(best_epoch, best_val_accuracy * 100, s=90, zorder=5, label=f"Best validation: {best_val_accuracy * 100:.2f}% (epoch {best_epoch})", color="#2ca02c")
+    axes[1].annotate(f"{best_val_accuracy * 100:.2f}%", xy=(best_epoch, best_val_accuracy * 100), xytext=(10, 12), textcoords="offset points", fontsize=10, fontweight="bold")
+
+    if test_accuracy is not None:
+        axes[1].axhline(test_accuracy * 100, linestyle="--", linewidth=1.8, label=f"Test Accuracy: {test_accuracy * 100:.2f}%", color="#d62728")
+
+    axes[1].set_title("Model Accuracy During Training", fontsize=16, pad=15, fontweight="bold")
+    axes[1].set_xlabel("Epoch", fontsize=14)
+    axes[1].set_ylabel("Accuracy (%)", fontsize=14)
+    axes[1].set_xlim(1, len(epochs))
+    axes[1].set_ylim(0, 100)
+    axes[1].set_xticks(epochs)
+    axes[1].grid(True, linestyle="--", alpha=0.35)
+    axes[1].legend(fontsize=11, loc="lower right")
+    axes[1].tick_params(axis="both", labelsize=11)
+
+    fig.tight_layout()
+    fig.savefig(output_path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Training curves saved to {output_path}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Train an IDS model on CICIDS2017")
+    parser.add_argument("--dataset", required=True, help="CICIDS2017 CSV directory")
+    parser.add_argument("--output", default="model.keras", help="Model output path")
     parser.add_argument("--scaler-output", default=None, help="Scaler output path")
     parser.add_argument("--label-encoder-output", default=None, help="Label encoder output path")
-    parser.add_argument("--test-size", type=float, default=0.2)
+    parser.add_argument("--test-size", type=float, default=0.20)
+    parser.add_argument("--validation-size", type=float, default=0.10)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--random-state", type=int, default=42)
-    parser.add_argument("--min-samples-per-class", type=int, default=50,
-                         help="Exclude classes with fewer samples than this value")
-    parser.add_argument("--checkpoint-dir", default=None,
-                         help="Directory for model checkpoints (default: next to --output)")
+    parser.add_argument("--min-samples-per-class", type=int, default=100)
+    parser.add_argument("--group-rare-classes", action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument("--checkpoint-dir", default=None)
     args = parser.parse_args()
+
+    if not (0 < args.test_size < 1) or not (0 < args.validation_size < 1) or (args.test_size + args.validation_size >= 1):
+        raise ValueError("Split parameters are invalid (must be > 0 and their sum < 1).")
+
+    np.random.seed(args.random_state)
+    tf.random.set_seed(args.random_state)
 
     out_dir = os.path.dirname(args.output) or "."
     scaler_output = args.scaler_output or os.path.join(out_dir, "scaler.joblib")
     label_encoder_output = args.label_encoder_output or os.path.join(out_dir, "label_encoder.joblib")
     checkpoint_dir = args.checkpoint_dir or os.path.join(out_dir, "checkpoints")
+
+    os.makedirs(out_dir, exist_ok=True)
     os.makedirs(checkpoint_dir, exist_ok=True)
 
-    # Load and prepare data 
-    raw_df = load_dataset(args.dataset)
-    reduced_df = build_reduced_features(raw_df)
+    reduced_df = load_and_reduce_dataset(args.dataset)
     reduced_df = clean_dataset(reduced_df)
 
-    print_class_distribution(reduced_df["Label"], "Class distribution (before filtering)")
+    print_class_distribution(reduced_df[LABEL_COLUMN], "Original distribution")
 
-    class_counts = reduced_df["Label"].value_counts()
+    if args.group_rare_classes:
+        reduced_df = group_rare_attack_classes(reduced_df)
+        print_class_distribution(reduced_df[LABEL_COLUMN], "Distribution after aggregation")
+
+    class_counts = reduced_df[LABEL_COLUMN].value_counts()
     valid_classes = class_counts[class_counts >= args.min_samples_per_class].index
-    excluded = set(class_counts.index) - set(valid_classes)
+    excluded = sorted(set(class_counts.index) - set(valid_classes))
+
     if excluded:
-        print(f"\nClasses excluded due to insufficient samples (< {args.min_samples_per_class}): {excluded}")
-    reduced_df = reduced_df[reduced_df["Label"].isin(valid_classes)]
+        print(f"\nClasses excluded (< {args.min_samples_per_class} samples): {excluded}")
 
-    X = reduced_df[FEATURE_ORDER].values
-    y_raw = reduced_df["Label"].values
+    reduced_df = reduced_df[reduced_df[LABEL_COLUMN].isin(valid_classes)].copy()
 
-    # Encode labels
-    # Keras requires numeric targets, not strings: LabelEncoder maps each
-    # class to an integer and must be saved to decode predictions during
-    # inference (the subscriber uses inverse_transform).
+    if reduced_df[LABEL_COLUMN].nunique() < 2:
+        raise ValueError("At least two valid classes are required for training.")
+
+    X = reduced_df[FEATURE_ORDER].to_numpy(dtype=np.float32)
+    y_raw = reduced_df[LABEL_COLUMN].to_numpy()
+
     label_encoder = LabelEncoder()
     y = label_encoder.fit_transform(y_raw)
     class_names = label_encoder.classes_
-    print(f"\nEncoded classes: {dict(enumerate(class_names))}")
 
-    # Split train/test 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=args.test_size, random_state=args.random_state, stratify=y
-    )
+    X_train_val, X_test, y_train_val, y_test = train_test_split(X, y, test_size=args.test_size, random_state=args.random_state, stratify=y)
+    validation_relative = args.validation_size / (1.0 - args.test_size)
+    X_train, X_val, y_train, y_val = train_test_split(X_train_val, y_train_val, test_size=validation_relative, random_state=args.random_state, stratify=y_train_val)
 
-    # Normalization 
-    # Unlike a Random Forest, a neural network is sensitive to feature scale:
-    # without normalization, the optimizer may converge poorly or not at all.
-    # The scaler must be fit ONLY on the training set.
     scaler = StandardScaler()
-    X_train_scaled = scaler.fit_transform(X_train)
-    X_test_scaled = scaler.transform(X_test)
+    X_train_scaled = scaler.fit_transform(X_train).astype(np.float32)
+    X_val_scaled = scaler.transform(X_val).astype(np.float32)
+    X_test_scaled = scaler.transform(X_test).astype(np.float32)
 
-    # Class weights (equivalent to sklearn's class_weight="balanced") 
-    weights = compute_class_weight("balanced", classes=np.unique(y_train), y=y_train)
-    class_weight_dict = dict(enumerate(weights))
-    print("\nClass weights:", class_weight_dict)
+    classes = np.unique(y_train)
+    weights = compute_class_weight(class_weight="balanced", classes=classes, y=y_train)
+    class_weight_dict = {int(c): float(w) for c, w in zip(classes, weights)}
+    
+    if "BENIGN" in label_encoder.classes_:
+        benign_idx = label_encoder.transform(["BENIGN"])[0]
+        if benign_idx in class_weight_dict:
+            class_weight_dict[int(benign_idx)] *= 3.0
+    else:
+        print("\n[!] ATTENZIONE: Classe 'BENIGN' non trovata nel dataset. Moltiplicatore ignorato.")
 
-    # Build and train the model
-    model = build_model(input_dim=X_train_scaled.shape[1], num_classes=len(class_names))
-    model.summary()
-
-    early_stop = tf.keras.callbacks.EarlyStopping(
-        monitor="val_loss", patience=5, restore_best_weights=True
-    )
-
-    # Save the best validation-loss model to disk, even if training is interrupted.
     checkpoint_path = os.path.join(checkpoint_dir, "best_model.keras")
-    checkpoint = tf.keras.callbacks.ModelCheckpoint(
-        filepath=checkpoint_path,
-        monitor="val_loss",
-        save_best_only=True,
-        verbose=1,
-    )
+    model = build_model(input_dim=X_train_scaled.shape[1], num_classes=len(class_names))
 
-    print("\nTraining in progress...")
+    callbacks = [
+        tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=5, restore_best_weights=True),
+        tf.keras.callbacks.ModelCheckpoint(filepath=checkpoint_path, monitor="val_loss", save_best_only=True, verbose=1),
+    ]
+
+    print("\nTraining started...")
     history = model.fit(
         X_train_scaled, y_train,
-        validation_data=(X_test_scaled, y_test),
+        validation_data=(X_val_scaled, y_val),
         epochs=args.epochs,
         batch_size=args.batch_size,
         class_weight=class_weight_dict,
-        callbacks=[early_stop, checkpoint],
+        callbacks=callbacks,
         verbose=2,
     )
 
-    # Evaluation
-    y_pred_proba = model.predict(X_test_scaled)
-    y_pred = np.argmax(y_pred_proba, axis=1)
+    if os.path.exists(checkpoint_path):
+        model = tf.keras.models.load_model(checkpoint_path)
 
-    print("\n=== Classification report ===")
+    y_pred = np.argmax(model.predict(X_test_scaled, verbose=0), axis=1)
+
+    print("\n=== Classification Report ===")
     print(classification_report(y_test, y_pred, target_names=class_names, zero_division=0))
+    print(f"Macro F1: {f1_score(y_test, y_pred, average='macro', zero_division=0):.4f}")
+    print(f"Weighted F1: {f1_score(y_test, y_pred, average='weighted', zero_division=0):.4f}")
 
-    macro_f1 = f1_score(y_test, y_pred, average="macro", zero_division=0)
-    weighted_f1 = f1_score(y_test, y_pred, average="weighted", zero_division=0)
-    print(f"Macro F1: {macro_f1:.4f}")
-    print(f"Weighted F1: {weighted_f1:.4f}")
+    base_path = os.path.splitext(args.output)[0]
+    test_accuracy = float(np.mean(y_pred == y_test))
 
-    cm_path = os.path.splitext(args.output)[0] + "_confusion_matrix.png"
-    plot_confusion_matrix(y_test, y_pred, class_names, cm_path)
+    plot_confusion_matrices(y_test, y_pred, class_names, f"{base_path}_confusion_matrix")
+    plot_training_curves(history, f"{base_path}_training_curves.png", test_accuracy=test_accuracy)
 
-    # Training curves
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-    axes[0].plot(history.history["loss"], label="train")
-    axes[0].plot(history.history["val_loss"], label="val")
-    axes[0].set_title("Loss")
-    axes[0].set_xlabel("Epoch")
-    axes[0].legend()
-    axes[1].plot(history.history["accuracy"], label="train")
-    axes[1].plot(history.history["val_accuracy"], label="val")
-    axes[1].set_title("Accuracy")
-    axes[1].set_xlabel("Epoch")
-    axes[1].legend()
-    fig.tight_layout()
-    curves_path = os.path.splitext(args.output)[0] + "_training_curves.png"
-    fig.savefig(curves_path, dpi=150)
-    plt.close(fig)
-    print(f"Training curves saved to {curves_path}")
-
-    # Save artifacts
-    os.makedirs(out_dir, exist_ok=True)
     model.save(args.output)
     joblib.dump(scaler, scaler_output)
     joblib.dump(label_encoder, label_encoder_output)
-    print(f"\nModel saved to {args.output}")
-    print(f"Best-epoch checkpoint also saved to {checkpoint_path}")
-    print(f"Scaler saved to {scaler_output}")
-    print(f"Label encoder saved to {label_encoder_output}")
+
+    print(f"\nModel saved to: {args.output}")
+    print(f"Scaler saved to: {scaler_output}")
+    print(f"Label encoder saved to: {label_encoder_output}")
 
 
 if __name__ == "__main__":
