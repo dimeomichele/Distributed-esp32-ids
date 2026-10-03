@@ -129,9 +129,20 @@ sudo apt install mosquitto mosquitto-clients
 mosquitto -c mosquitto.conf -v
 ```
 
-The included `mosquitto.conf` listens on all IPv4 interfaces on port 1883
-and allows anonymous access for local development. Restrict port 1883 with a
-firewall or configure authentication before using this outside a lab network.
+The included `mosquitto.conf` is configured for authenticated access and
+binds only to the loopback interface by default. For a lab test with the ESP32
+on the same LAN, change the listener to the PC's LAN IPv4 address and create
+`mosquitto.passwd` before starting the broker.
+
+Example:
+
+```bash
+mosquitto_passwd -c mosquitto.passwd ids_user
+mosquitto -c mosquitto.conf -v
+```
+
+Then set the matching MQTT username/password in the ESP32 firmware and the
+subscriber if required by the lab network.
 
 Quick test without hardware:
 ```bash
@@ -170,22 +181,34 @@ Alerts are written to the console and to `ids_alerts.log`.
 ## Project status
 
 - [x] Architecture defined
-- [x] ESP32 firmware (sniffing + features + MQTT)
-- [x] Python subscriber + inference
-- [x] MQTT broker setup
+- [x] ESP32 firmware (sniffing + feature extraction + MQTT publishing)
+- [x] Python subscriber + inference pipeline
+- [x] MQTT broker configuration for authenticated local/lab use
 - [x] CICIDS2017 preprocessing and reduction to the 8 features
 - [x] Model training and evaluation
-- [ ] End-to-end test with real ESP32 traffic
+- [x] Python test suite passes (`pytest -q`)
+- [ ] End-to-end lab test with real ESP32 traffic
 - [ ] Test with simulated attack traffic
+
+## Current status
+
+The codebase is in a working lab-prototype state:
+- the training pipeline has been fixed for the Web Attack label mojibake issue;
+- the model and subscriber logic are consistent with the reduced feature set;
+- the available automated tests pass in the current environment;
+- the remaining validation work is an actual end-to-end hardware test in the lab.
 
 ## Known limitations
 
 - No channel hopping: the ESP32 stays on the channel of the AP it is
   connected to.
-- `allow_anonymous true` in the MQTT broker config is a simplification
-  for an isolated lab setup, not suitable for a production environment.
+- The broker is configured for a controlled lab environment and is not a
+  production-grade deployment; it should still be restricted to the local
+  network and authenticated credentials.
 - Reduced feature set compared to the original dataset, due to the
   constraints of an encrypted network (see Architecture section).
+- The full end-to-end validation with the ESP32 hardware is still pending in
+  the laboratory.
 
 ## License
 
