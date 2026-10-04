@@ -28,8 +28,7 @@ FEATURE_ORDER = [
 ]
 
 ATTACK_GROUP_MAP = {
-    "BENIGN": "BENIGN", "Bot": "Bot", "DDoS": "DDoS", "DoS GoldenEye": "DoS",
-    "DoS Hulk": "DoS", "DoS slowloris": "DoS", "DoS Slowhttptest": "DoS",
+    "BENIGN": "BENIGN", "Bot": "Bot", "DDoS": "DDoS",
     "FTP Patator": "Patator", "SSH Patator": "Patator", "PortScan": "PortScan",
     "Web Attack Brute Force": "Web Attack", "Web Attack - Brute Force": "Web Attack",
     "Web Attack XSS": "Web Attack", "Web Attack - XSS": "Web Attack",
