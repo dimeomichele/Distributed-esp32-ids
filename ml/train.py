@@ -339,7 +339,7 @@ def main() -> None:
         if benign_idx in class_weight_dict:
             class_weight_dict[int(benign_idx)] *= 3.0
     else:
-        print("\n[!] ATTENZIONE: Classe 'BENIGN' non trovata nel dataset. Moltiplicatore ignorato.")
+        print("\n[!] ATTENTION: 'BENIGN' not found in the dataset. Multiplier ignored.")
 
     checkpoint_path = os.path.join(checkpoint_dir, "best_model.keras")
     model = build_model(input_dim=X_train_scaled.shape[1], num_classes=len(class_names))

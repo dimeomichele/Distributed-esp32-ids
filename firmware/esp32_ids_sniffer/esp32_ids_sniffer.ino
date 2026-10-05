@@ -1,5 +1,5 @@
 /*
- * ESP32-S3 IDS Sniffer - CORRECTED ARCHITECTURE
+ * ESP32-S3 IDS Sniffer
  *
  * Pipeline:
  *   IEEE 802.11 promiscuous mode
@@ -104,7 +104,7 @@ float welfordStd(float m2, uint32_t count)
 {
     if (count < 2)
         return 0.0f;
-    // sqrtf usa l'accelerazione hardware
+    // sqrtf use hardware acceleration
     return sqrtf(m2 / (float)(count - 1));
 }
 
@@ -189,7 +189,7 @@ void processPacket(RawPacket *rp)
         if (memcmp(flows[index].mac_a, rp->mac_a, 6) == 0 &&
             memcmp(flows[index].mac_b, rp->mac_b, 6) == 0)
         {
-            break; // Trovato
+            break; // found
         }
         index = (index + 1) % MAX_FLOWS;
         if (index == start_index)
