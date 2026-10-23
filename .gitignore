@@ -1,0 +1,62 @@
+# Credentials and local configuration
+**/secrets.h
+**/secrets.h.*
+!**/secrets.h.example
+**/mosquitto.passwd
+**/mosquitto.passwd.*
+.env
+.env.*
+
+# CICIDS2017 dataset files and raw data
+ml/data/*.csv
+ml/data/*.zip
+ml/data/*.parquet
+ml/data/*.pkl
+
+# Python environments, caches, and metadata
+.venv/
+venv/
+.venv-1/
+venv-1/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Generated ML artifacts
+ml/*.keras
+ml/*.joblib
+ml/*.png
+ml/checkpoints/
+ml/split/*.tflite
+ml/split/*.keras
+ml/split/*.json
+firmware/**/model_data.h
+
+# Utility script not part of core repo functionality
+ml/Mlp_measure.py
+
+# Runtime logs and debug output
+*.log
+ids_alerts.log
+test_equiv.log
+*.out
+
+# Arduino / ESP-IDF build output
+build/
+dist/
+*.bin
+*.elf
+*.hex
+
+# Editor settings and temporary files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Operating-system files
+.DS_Store
+Thumbs.db

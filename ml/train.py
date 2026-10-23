@@ -36,9 +36,9 @@ ATTACK_GROUP_MAP = {
 }
 
 
-def normalize_label(label: str) -> str:
+def normalize_label(label: str) -> str | float:
     if pd.isna(label):
-        return str(label)
+        return np.nan
 
     normalized = str(label).strip()
 
@@ -48,6 +48,11 @@ def normalize_label(label: str) -> str:
     normalized = normalized.replace("_", " ")
     normalized = re.sub(r"\s*[-–—−]\s*", " - ", normalized)
     normalized = re.sub(r"\s+", " ", normalized).strip()
+
+    # Evita etichette vuote.
+    if not normalized:
+        return np.nan
+
     lower = normalized.lower()
 
     if "web attack" in lower:
@@ -80,7 +85,7 @@ def build_reduced_features(df: pd.DataFrame) -> pd.DataFrame:
     reduced["pkt_len_std"] = pd.to_numeric(df["Packet Length Std"], errors="coerce")
     reduced["iat_mean"] = pd.to_numeric(df["Flow IAT Mean"], errors="coerce")
     reduced["iat_std"] = pd.to_numeric(df["Flow IAT Std"], errors="coerce")
-    reduced[LABEL_COLUMN] = df[LABEL_COLUMN].astype(str).map(normalize_label)
+    reduced[LABEL_COLUMN] = df[LABEL_COLUMN].map(normalize_label)
     return reduced
 
 
@@ -149,7 +154,7 @@ def plot_confusion_matrices(y_true, y_pred, labels, output_prefix: str) -> None:
     cm = confusion_matrix(y_true, y_pred, labels=range(len(labels)))
     row_totals = cm.sum(axis=1, keepdims=True)
     with np.errstate(divide="ignore", invalid="ignore"):
-        cm_pct = np.divide(cm.astype(np.float64), row_totals, where=row_totals != 0) * 100.0
+        cm_pct = np.divide(cm.astype(np.float64), row_totals, out=np.zeros_like(cm, dtype=np.float64), where=row_totals != 0) * 100.0
     cm_pct = np.nan_to_num(cm_pct)
 
     n_classes = len(labels)
@@ -213,7 +218,7 @@ def plot_confusion_matrices(y_true, y_pred, labels, output_prefix: str) -> None:
     print(f"Count confusion matrix saved to {counts_path}")
 
 
-def plot_training_curves(history, output_path: str, test_accuracy: float | None = None) -> None:
+def plot_training_curves(history, output_path: str) -> None:
     train_loss = np.asarray(history.history["loss"], dtype=np.float64)
     val_loss = np.asarray(history.history["val_loss"], dtype=np.float64)
     train_accuracy = np.asarray(history.history["accuracy"], dtype=np.float64)
@@ -243,9 +248,6 @@ def plot_training_curves(history, output_path: str, test_accuracy: float | None 
     axes[1].plot(epochs, val_accuracy * 100, linewidth=2.5, label="Validation Accuracy", color="#ff7f0e")
     axes[1].scatter(best_epoch, best_val_accuracy * 100, s=90, zorder=5, label=f"Best validation: {best_val_accuracy * 100:.2f}% (epoch {best_epoch})", color="#2ca02c")
     axes[1].annotate(f"{best_val_accuracy * 100:.2f}%", xy=(best_epoch, best_val_accuracy * 100), xytext=(10, 12), textcoords="offset points", fontsize=10, fontweight="bold")
-
-    if test_accuracy is not None:
-        axes[1].axhline(test_accuracy * 100, linestyle="--", linewidth=1.8, label=f"Test Accuracy: {test_accuracy * 100:.2f}%", color="#d62728")
 
     axes[1].set_title("Model Accuracy During Training", fontsize=16, pad=15, fontweight="bold")
     axes[1].set_xlabel("Epoch", fontsize=14)
@@ -371,10 +373,9 @@ def main() -> None:
     print(f"Weighted F1: {f1_score(y_test, y_pred, average='weighted', zero_division=0):.4f}")
 
     base_path = os.path.splitext(args.output)[0]
-    test_accuracy = float(np.mean(y_pred == y_test))
 
     plot_confusion_matrices(y_test, y_pred, class_names, f"{base_path}_confusion_matrix")
-    plot_training_curves(history, f"{base_path}_training_curves.png", test_accuracy=test_accuracy)
+    plot_training_curves(history, f"{base_path}_training_curves.png")
 
     model.save(args.output)
     joblib.dump(scaler, scaler_output)
