@@ -18,6 +18,8 @@ The firmware uses nominal five-second windows and a table with capacity for 24 M
 
 The training data is CICIDS2017. Its features describe IP flows, whereas the firmware computes statistics from Wi-Fi frames grouped by MAC pair. Matching feature names does not establish that the measurements are semantically equivalent; test-set results should not be treated as validation on live traffic.
 
+![Distributed ESP32 IDS architecture](docs/architecture_ids_esp32.svg)
+
 ## Repository layout
 
 - `ml/train.py` — trains the model and saves its scaler, label encoder, evaluation report, and training history

@@ -1,53 +1,163 @@
-<svg width="680" height="660" viewBox="0 0 680 660" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif" xmlns:c2pa="http://c2pa.org/manifest"><metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTpkMzg0YjBjYy00YTg1LTRiMDctOGU4NC0wMTc2Y2ViZDU5ZTYAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaNXIvPw+dMgI814xWQ0lUiUAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDpjNmRkNjEyZi1iMGRhLTRkYWMtODljOS01M2VkYmRlMGQxMzBscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoWR/7kWLzEnDblkIN7EI3KAAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgg+omYeBgJUdxRklcCECD7DtaDJlmY0RyFdFMjWlQKAHqkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaIsPXqfD9anJvkEaz8md16wAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRNAAAAAAAAAAAAAAAAAGRoYXNoWCDe+9nhWKPLUdW2/nCYy0RmToRfAGp9WjSNmOOrgljFRmRuYW1lbmp1bWJmIG1hbmlmZXN0amV4Y2x1c2lvbnOBomVzdGFydBi2Zmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOmQzODRiMGNjLTRhODUtNGIwNy04ZTg0LTAxNzZjZWJkNTllNi9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjQ5MTRhOWEyLTc4N2MtNDZkNi05Y2ZlLTliY2M0YTQzMjYzZXJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCD6iZh4GAlR3FGSVwIQIPsO1oMmWZjRHIV0UyNaVAoAeqJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFgg419vEOIMcWubDF6NXA8IaneuP4xZJJlzGdDyR40tWmeiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggd0ylcmkhqIkBwHY9Ww3ltfFTfzioO/7P4kkVKIoIFEJ0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQItESucO4BTFFcXTNrPzAn/uKeXE0rkDWv1hIrlYCxeXvR0WsFue6irvvKSWADriS3OTImlHdE0Ln/3DSf9tejQ=</c2pa:manifest></metadata>
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="960" viewBox="0 0 1360 960" role="img" aria-labelledby="title description">
+  <title id="title">Distributed ESP32 IDS proof-of-concept architecture</title>
+  <desc id="description">Offline model preparation and runtime distributed inference from Wi-Fi frame capture on an ESP32-S3 to server-side classification over MQTT, with validation scope and known limitations.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M2 1L8 5L2 9" fill="none" stroke="#555555" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1L8 5L1 9" fill="none" stroke="#526174" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; fill: #182230; }
+      .title { font-size: 30px; font-weight: 700; }
+      .subtitle { font-size: 15px; fill: #526174; }
+      .section { font-size: 14px; font-weight: 700; letter-spacing: 1.1px; fill: #344256; }
+      .card-title { font-size: 16px; font-weight: 700; }
+      .body { font-size: 13px; fill: #344256; }
+      .small { font-size: 12px; fill: #526174; }
+      .note-title { font-size: 15px; font-weight: 700; }
+      .arrow { fill: none; stroke: #526174; stroke-width: 2; marker-end: url(#arrow); }
+      .offline-card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.4; }
+      .runtime-card { stroke-width: 1.5; }
+    </style>
   </defs>
 
-  <rect x="0" y="0" width="680" height="660" fill="#FFFFFF"/>
+  <rect width="1360" height="960" fill="#f5f7fb"/>
 
-  <!-- WiFi traffic -->
-  <rect x="190" y="30" width="300" height="56" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
-  <text x="340" y="52" text-anchor="middle" font-size="14" font-weight="bold" fill="#2C2C2A">WiFi traffic</text>
-  <text x="340" y="70" text-anchor="middle" font-size="12" fill="#444441">802.11 frames over the air</text>
-  <line x1="340" y1="86" x2="340" y2="126" stroke="#555555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="44" y="52" class="title">Distributed ESP32 IDS</text>
+  <text x="44" y="80" class="subtitle">Proof of concept: edge feature processing and inference, with final classification on a server</text>
 
-  <!-- ESP32 sniffing -->
-  <rect x="190" y="126" width="300" height="56" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
-  <text x="340" y="148" text-anchor="middle" font-size="14" font-weight="bold" fill="#04342C">ESP32 - promiscuous sniffing</text>
-  <text x="340" y="166" text-anchor="middle" font-size="12" fill="#085041">Captures raw WiFi frames</text>
-  <line x1="340" y1="182" x2="340" y2="222" stroke="#555555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="36" y="108" width="1288" height="228" rx="14" fill="#edf1f7" stroke="#d7dee8"/>
+  <text x="58" y="139" class="section">OFFLINE MODEL PREPARATION</text>
 
-  <!-- ESP32 feature -->
-  <rect x="190" y="222" width="300" height="56" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
-  <text x="340" y="244" text-anchor="middle" font-size="14" font-weight="bold" fill="#04342C">ESP32 - feature computation</text>
-  <text x="340" y="262" text-anchor="middle" font-size="12" fill="#085041">Per-flow aggregation</text>
-  <line x1="340" y1="278" x2="340" y2="318" stroke="#555555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="58" y="160" width="226" height="142" rx="10" class="offline-card"/>
+  <text x="78" y="190" class="card-title">CICIDS2017</text>
+  <text x="78" y="217" class="body">
+    <tspan x="78" dy="0">CSV traffic-flow data</tspan>
+    <tspan x="78" dy="21">Used to train and evaluate</tspan>
+    <tspan x="78" dy="19">the classification model</tspan>
+  </text>
 
-  <!-- MQTT -->
-  <rect x="190" y="318" width="300" height="56" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
-  <text x="340" y="340" text-anchor="middle" font-size="14" font-weight="bold" fill="#2C2C2A">MQTT broker</text>
-  <text x="340" y="358" text-anchor="middle" font-size="12" fill="#444441">Sends features over WiFi</text>
-  <line x1="340" y1="374" x2="340" y2="414" stroke="#555555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M284 231H326" class="arrow"/>
 
-  <!-- PC ML model -->
-  <rect x="190" y="414" width="300" height="56" rx="8" fill="#FAECE7" stroke="#993C1D" stroke-width="0.75"/>
-  <text x="340" y="436" text-anchor="middle" font-size="14" font-weight="bold" fill="#4A1B0C">PC - ML model</text>
-  <text x="340" y="454" text-anchor="middle" font-size="12" fill="#712B13">Classifies the attack type</text>
-  <line x1="340" y1="470" x2="340" y2="510" stroke="#555555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="328" y="160" width="226" height="142" rx="10" class="offline-card"/>
+  <text x="348" y="190" class="card-title">Training</text>
+  <text x="348" y="217" class="body">
+    <tspan x="348" dy="0">ml/train.py</tspan>
+    <tspan x="348" dy="21">8 selected features</tspan>
+    <tspan x="348" dy="19">Model, scaler and labels</tspan>
+  </text>
 
-  <!-- PC log -->
-  <rect x="190" y="510" width="300" height="56" rx="8" fill="#FAECE7" stroke="#993C1D" stroke-width="0.75"/>
-  <text x="340" y="532" text-anchor="middle" font-size="14" font-weight="bold" fill="#4A1B0C">PC - logs and alerts</text>
-  <text x="340" y="550" text-anchor="middle" font-size="12" fill="#712B13">BENIGN or attack type</text>
+  <path d="M554 231H596" class="arrow"/>
 
-  <!-- Legend -->
-  <text x="40" y="605" font-size="12" fill="#444441">Legend:</text>
-  <rect x="40" y="618" width="14" height="14" rx="4" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
-  <text x="60" y="629" font-size="12" fill="#444441">ESP32 side</text>
-  <rect x="180" y="618" width="14" height="14" rx="4" fill="#FAECE7" stroke="#993C1D" stroke-width="0.75"/>
-  <text x="200" y="629" font-size="12" fill="#444441">PC side</text>
-  <rect x="280" y="618" width="14" height="14" rx="4" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
-  <text x="300" y="629" font-size="12" fill="#444441">Network / infrastructure</text>
+  <rect x="598" y="160" width="236" height="142" rx="10" class="offline-card"/>
+  <text x="618" y="190" class="card-title">Split export</text>
+  <text x="618" y="217" class="body">
+    <tspan x="618" dy="0">export_split_models.py</tspan>
+    <tspan x="618" dy="21">Scaler folded into the</tspan>
+    <tspan x="618" dy="19">first edge Dense layer</tspan>
+  </text>
+
+  <path d="M834 231H858V199H882" class="arrow"/>
+  <path d="M834 231H858V267H882" class="arrow"/>
+
+  <rect x="884" y="164" width="414" height="66" rx="10" fill="#e7f6ef" stroke="#6ab58e" stroke-width="1.4"/>
+  <text x="904" y="190" class="card-title">ESP32 package</text>
+  <text x="904" y="212" class="body">split_edge.tflite -> generated model_data.h</text>
+
+  <rect x="884" y="236" width="414" height="66" rx="10" fill="#fff1e8" stroke="#d99a68" stroke-width="1.4"/>
+  <text x="904" y="262" class="card-title">Server package</text>
+  <text x="904" y="284" class="body">split_server.tflite + label_encoder.joblib</text>
+
+  <text x="44" y="377" class="section">RUNTIME DISTRIBUTED INFERENCE</text>
+
+  <rect x="36" y="398" width="188" height="264" rx="12" class="runtime-card" fill="#edf4ff" stroke="#6f94d4"/>
+  <text x="54" y="430" class="card-title">Wi-Fi traffic</text>
+  <text x="54" y="462" class="body">
+    <tspan x="54" dy="0">802.11 data frames</tspan>
+    <tspan x="54" dy="22">observed over the air</tspan>
+    <tspan x="54" dy="34" class="small">No IP payload inspection</tspan>
+    <tspan x="54" dy="20" class="small">is required by the sketch.</tspan>
+  </text>
+
+  <path d="M224 530H243" class="arrow"/>
+
+  <rect x="245" y="398" width="188" height="264" rx="12" class="runtime-card" fill="#eaf7f0" stroke="#61a982"/>
+  <text x="263" y="430" class="card-title">ESP32-S3 capture</text>
+  <text x="263" y="462" class="body">
+    <tspan x="263" dy="0">Promiscuous mode</tspan>
+    <tspan x="263" dy="22">Data-frame MAC pairs</tspan>
+    <tspan x="263" dy="34" class="small">Listens on the connected</tspan>
+    <tspan x="263" dy="20" class="small">AP channel; no channel</tspan>
+    <tspan x="263" dy="20" class="small">hopping is implemented.</tspan>
+  </text>
+
+  <path d="M433 530H452" class="arrow"/>
+
+  <rect x="454" y="398" width="188" height="264" rx="12" class="runtime-card" fill="#eaf7f0" stroke="#61a982"/>
+  <text x="472" y="430" class="card-title">Flow statistics</text>
+  <text x="472" y="462" class="body">
+    <tspan x="472" dy="0">5-second windows</tspan>
+    <tspan x="472" dy="22">Up to 24 MAC pairs</tspan>
+    <tspan x="472" dy="34" class="small">8 raw features:</tspan>
+    <tspan x="472" dy="20" class="small">duration, packet count,</tspan>
+    <tspan x="472" dy="20" class="small">rates, packet-length and</tspan>
+    <tspan x="472" dy="20" class="small">inter-arrival statistics</tspan>
+  </text>
+
+  <path d="M642 530H661" class="arrow"/>
+
+  <rect x="663" y="398" width="188" height="264" rx="12" class="runtime-card" fill="#e3f4ea" stroke="#4d9d70"/>
+  <text x="681" y="430" class="card-title">Edge model</text>
+  <text x="681" y="462" class="body">
+    <tspan x="681" dy="0">Dense(96, ReLU)</tspan>
+    <tspan x="681" dy="22">-> Dense(64, ReLU)</tspan>
+    <tspan x="681" dy="34" class="small">Outputs 64 float32</tspan>
+    <tspan x="681" dy="20" class="small">activations; scaler is</tspan>
+    <tspan x="681" dy="20" class="small">embedded in the model.</tspan>
+  </text>
+
+  <path d="M851 530H870" class="arrow"/>
+
+  <rect x="872" y="398" width="188" height="264" rx="12" class="runtime-card" fill="#f0f2f6" stroke="#8491a3"/>
+  <text x="890" y="430" class="card-title">MQTT broker</text>
+  <text x="890" y="462" class="body">
+    <tspan x="890" dy="0">Topic:</tspan>
+    <tspan x="890" dy="20" class="small">ids/esp32/features</tspan>
+    <tspan x="890" dy="34">JSON payload:</tspan>
+    <tspan x="890" dy="20" class="small">activation vector and</tspan>
+    <tspan x="890" dy="20" class="small">device / MAC / window</tspan>
+    <tspan x="890" dy="20" class="small">metadata</tspan>
+  </text>
+
+  <path d="M1060 530H1079" class="arrow"/>
+
+  <rect x="1081" y="398" width="243" height="264" rx="12" class="runtime-card" fill="#fff1e8" stroke="#d99a68"/>
+  <text x="1100" y="430" class="card-title">Server inference</text>
+  <text x="1100" y="462" class="body">
+    <tspan x="1100" dy="0">Python subscriber</tspan>
+    <tspan x="1100" dy="22">Server TFLite model:</tspan>
+    <tspan x="1100" dy="20" class="small">Dense(N, Softmax)</tspan>
+    <tspan x="1100" dy="34">Label encoder maps the</tspan>
+    <tspan x="1100" dy="20" class="small">predicted class; results</tspan>
+    <tspan x="1100" dy="20" class="small">are logged as benign or</tspan>
+    <tspan x="1100" dy="20" class="small">an alert.</tspan>
+  </text>
+
+  <rect x="36" y="700" width="628" height="214" rx="12" fill="#eef5ff" stroke="#9bb6df" stroke-width="1.3"/>
+  <text x="58" y="735" class="note-title">What the equivalence test demonstrates</text>
+  <text x="58" y="768" class="body">
+    <tspan x="58" dy="0">test_split_equivalence.py compares the original Keras model with</tspan>
+    <tspan x="58" dy="22">the edge + server TFLite models on generated inputs. It checks the</tspan>
+    <tspan x="58" dy="22">split export, not Wi-Fi capture, MQTT delivery, or live IDS accuracy.</tspan>
+  </text>
+
+  <rect x="684" y="700" width="640" height="214" rx="12" fill="#fff8e8" stroke="#d7b76b" stroke-width="1.3"/>
+  <text x="706" y="735" class="note-title">Proof-of-concept scope and limitation</text>
+  <text x="706" y="768" class="body">
+    <tspan x="706" dy="0">Training uses CICIDS2017 IP-flow measurements; the ESP32 instead</tspan>
+    <tspan x="706" dy="22">computes statistics from Wi-Fi frames grouped by MAC pair. Matching</tspan>
+    <tspan x="706" dy="22">feature names do not make those measurements semantically equivalent.</tspan>
+    <tspan x="706" dy="34" class="small">Dataset test metrics should not be presented as validation on live traffic.</tspan>
+  </text>
+
+  <text x="44" y="942" class="small">Current demo setup: Mosquitto broker and Python subscriber can run on the same host.</text>
 </svg>
