@@ -6,12 +6,15 @@
 **/mosquitto.passwd.*
 .env
 .env.*
+!.env.example
 
 # CICIDS2017 dataset files and raw data
 ml/data/*.csv
 ml/data/*.zip
 ml/data/*.parquet
 ml/data/*.pkl
+ml/data/*.pcap
+ml/data/*.pcapng
 
 # Python environments, caches, and metadata
 .venv/
@@ -29,6 +32,9 @@ __pycache__/
 ml/*.keras
 ml/*.joblib
 ml/*.png
+ml/*_evaluation.json
+ml/*_training_history.csv
+ml/comparison_confusion_matrix.csv
 ml/checkpoints/
 ml/split/*.tflite
 ml/split/*.keras
@@ -36,7 +42,7 @@ ml/split/*.json
 firmware/**/model_data.h
 
 # Utility script not part of core repo functionality
-ml/Mlp_measure.py
+Mlp_measure.py
 
 # Runtime logs and debug output
 *.log
@@ -45,6 +51,7 @@ test_equiv.log
 *.out
 
 # Arduino / ESP-IDF build output
+.pio/
 build/
 dist/
 *.bin

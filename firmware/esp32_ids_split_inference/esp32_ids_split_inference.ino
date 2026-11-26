@@ -47,6 +47,12 @@ volatile uint32_t publishFailures = 0;
 
 portMUX_TYPE flowMux = portMUX_INITIALIZER_UNLOCKED;
 
+struct PublishStats {
+  uint32_t dropped = 0;
+  uint32_t malformed = 0;
+  uint32_t failed = 0;
+};
+
 // ---------- Flow statistics ----------
 
 struct FlowStats {
@@ -84,8 +90,8 @@ void macToString(const uint8_t *mac, char *out, size_t size) {
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 
-void sortedPair(const uint8_t *a, const uint8_t *b,
-                uint8_t *lo, uint8_t *hi) {
+// Sorts two MAC addresses and stores the lower and higher in lo and hi.
+void sortedPair(const uint8_t *a, const uint8_t *b, uint8_t *lo, uint8_t *hi) {
   if (memcmp(a, b, 6) <= 0) {
     macCopy(lo, a);
     macCopy(hi, b);
@@ -96,8 +102,7 @@ void sortedPair(const uint8_t *a, const uint8_t *b,
 }
 
 // Updates the mean and the variance progressively by using the Welford online algorithm
-void welfordUpdate(double &mean, double &m2,
-                   uint32_t count, double value) {
+void welfordUpdate(double &mean, double &m2, uint32_t count, double value) {
   double delta = value - mean;
   mean += delta / count;
   m2 += delta * (value - mean);
@@ -116,7 +121,7 @@ void resetFlow(FlowStats &f, const uint8_t *a, const uint8_t *b) {
 
 void updateFlowMetrics(FlowStats &f, uint32_t now, uint16_t length) {
   if (f.packet_count > 0) {
-    const double iat = (double)(now - f.last_seen_ms);
+    const double iat = (double)(now - f.last_seen_ms) * 1000.0;
     ++f.iat_count;
     welfordUpdate(f.iat_mean, f.iat_m2, f.iat_count, iat);
   }
@@ -125,8 +130,7 @@ void updateFlowMetrics(FlowStats &f, uint32_t now, uint16_t length) {
   f.total_bytes += length;
   f.last_seen_ms = now;
 
-  welfordUpdate(f.len_mean, f.len_m2,
-                f.packet_count, (double)length);
+  welfordUpdate(f.len_mean, f.len_m2, f.packet_count, (double)length);
 }
 
 // ---------- Flow aggregation ----------
@@ -144,8 +148,7 @@ int findOrCreateFlow(const uint8_t *src, const uint8_t *dst) {
       continue;
     }
 
-    if (macEquals(flows[i].mac_a, lo) &&
-        macEquals(flows[i].mac_b, hi)) {
+    if (macEquals(flows[i].mac_a, lo) && macEquals(flows[i].mac_b, hi)) {
       return i;
     }
   }
@@ -159,8 +162,8 @@ int findOrCreateFlow(const uint8_t *src, const uint8_t *dst) {
   return freeSlot;
 }
 
-void registerPacket(const uint8_t *src, const uint8_t *dst,
-                    uint16_t length) {
+// Must be called while flowMux is held.
+void registerPacket(const uint8_t *src, const uint8_t *dst, uint16_t length) {
   if (!length) return;
 
   const uint32_t now = millis();
@@ -187,10 +190,8 @@ struct WifiHeader {
   uint8_t payload[];
 };
 
-void getFrameEndpoints(const WifiHeader &frame,
-                       bool toDS, bool fromDS,
-                       const uint8_t *&src,
-                       const uint8_t *&dst) {
+// Determines the source and destination MAC addresses based on the ToDS and FromDS flags.
+void getFrameEndpoints(struct WifiHeader &frame, bool toDS, bool fromDS, const uint8_t *&src, const uint8_t *&dst) {
   if (!toDS && !fromDS) {
     src = frame.addr2;
     dst = frame.addr1;
@@ -207,8 +208,9 @@ void getFrameEndpoints(const WifiHeader &frame,
   dst = frame.addr1;
 }
 
+// Callback function for Wi-Fi promiscuous mode. It processes incoming packets and registers them for flow statistics.
 void IRAM_ATTR promiscuousRxCb(
-    void *buf, wifi_promiscuous_pkt_type_t type) {
+  void *buf, wifi_promiscuous_pkt_type_t type) {
   if (type != WIFI_PKT_DATA || buf == nullptr) return;
 
   auto *pkt = (wifi_promiscuous_pkt_t *)buf;
@@ -245,14 +247,13 @@ bool setupEdgeModel() {
   resolver.AddRelu();
 
   edgeModel = tflite::GetModel(g_split_edge_model);
-  if (!edgeModel ||
-      edgeModel->version() != TFLITE_SCHEMA_VERSION) {
+  if (!edgeModel || edgeModel->version() != TFLITE_SCHEMA_VERSION) {
     Serial.println("ERROR: incompatible TFLite model/schema.");
     return false;
   }
 
   interpreter = new tflite::MicroInterpreter(
-      edgeModel, resolver, tensorArena, ARENA_SIZE);
+    edgeModel, resolver, tensorArena, ARENA_SIZE);
 
   if (interpreter->AllocateTensors() != kTfLiteOk) {
     Serial.println("ERROR: AllocateTensors failed.");
@@ -262,11 +263,7 @@ bool setupEdgeModel() {
   inputTensor = interpreter->input(0);
   outputTensor = interpreter->output(0);
 
-  if (!inputTensor || !outputTensor ||
-      inputTensor->type != kTfLiteFloat32 ||
-      outputTensor->type != kTfLiteFloat32 ||
-      inputTensor->bytes != FEATURE_COUNT * sizeof(float) ||
-      outputTensor->bytes != ACTIVATION_COUNT * sizeof(float)) {
+  if (!inputTensor || !outputTensor || inputTensor->type != kTfLiteFloat32 || outputTensor->type != kTfLiteFloat32 || inputTensor->bytes != FEATURE_COUNT * sizeof(float) || outputTensor->bytes != ACTIVATION_COUNT * sizeof(float)) {
     Serial.println("ERROR: unexpected TFLite tensor type/shape.");
     return false;
   }
@@ -302,7 +299,7 @@ bool tryConnectMqtt() {
 
 bool inferAndPublish(const FlowStats &f) {
   double duration =
-      (double)(f.last_seen_ms - f.first_seen_ms) / 1000.0;
+    (double)(f.last_seen_ms - f.first_seen_ms) / 1000.0;
 
   // Preserves the existing fallback for single-packet flows.
   if (duration <= 0.0) duration = WINDOW_MS / 1000.0;
@@ -347,7 +344,7 @@ bool inferAndPublish(const FlowStats &f) {
 
   for (size_t i = 0; i < ACTIVATION_COUNT; ++i) {
     const float value = outputTensor->data.f[i];
-    if (!isfinite(value)) return false;
+    if (!isfinite(value))return false;
     activation.add(value);
   }
 
@@ -359,30 +356,22 @@ bool inferAndPublish(const FlowStats &f) {
     return false;
   }
 
-  if (!mqttClient.publish(MQTT_TOPIC,
-                          (const uint8_t *)buffer, n)) {
+  if (!mqttClient.publish(MQTT_TOPIC, (const uint8_t *)buffer, n)) {
     Serial.println("ERROR: MQTT publish failed.");
     return false;
   }
 
-  Serial.printf("Layer 1 published: %u activations\n",
-                (unsigned)ACTIVATION_COUNT);
+  Serial.printf("Layer 1 published: %u activations\n", (unsigned)ACTIVATION_COUNT);
   return true;
 }
 
 // ---------- Window processing ----------
 
-struct PublishStats {
-  uint32_t dropped = 0;
-  uint32_t malformed = 0;
-  uint32_t failed = 0;
-};
-
 PublishStats collectAndResetCounters() {
   PublishStats stats;
 
   portENTER_CRITICAL(&flowMux);
-  stats = {droppedPackets, malformedFrames, publishFailures};
+  stats = { droppedPackets, malformedFrames, publishFailures };
   droppedPackets = malformedFrames = publishFailures = 0;
   portEXIT_CRITICAL(&flowMux);
 
@@ -418,21 +407,43 @@ void publishFlows() {
 // ---------- Wi-Fi and setup ----------
 
 bool connectWiFi() {
+  WiFi.persistent(false); 
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.printf("Connecting to Wi-Fi '%s'...\n", WIFI_SSID);
+  WiFi.setSleep(false); 
+  WiFi.setAutoReconnect(true);
 
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    Serial.printf("Wi-Fi disconnected, reason = %d\n", info.wifi_sta_disconnected.reason);
+  },
+  ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+
+  for (int attempt = 1; attempt <= 5; ++attempt) {
+    if (attempt > 1) {
+      WiFi.disconnect();  // close the association, without turning off the radio
+      delay(1000);
+    }
+    Serial.printf("Connected to '%s' (try %d)...\n", WIFI_SSID, attempt);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+    const uint32_t start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
+      delay(500);
+      Serial.print(".");
+    }
+    if (WiFi.status() == WL_CONNECTED) break;
+  }
+
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("\Connection failed, restarting.");
+    ESP.restart();
   }
 
   WiFi.macAddress(esp32Mac);
-  Serial.printf("\nConnected: IP=%s channel=%d MAC=%s\n",
-                WiFi.localIP().toString().c_str(), WiFi.channel(), WiFi.macAddress().c_str());
+  Serial.printf("\nConnected: IP=%s channel=%d MAC=%s\n", WiFi.localIP().toString().c_str(), WiFi.channel(), WiFi.macAddress().c_str());
   return true;
 }
 
+//prints memory stats at the start
 void printMemoryStats() {
   Serial.println("\n===== MEMORY STATS =====");
   Serial.printf("Free heap:      %u bytes\n", (unsigned)ESP.getFreeHeap());
@@ -440,6 +451,7 @@ void printMemoryStats() {
   Serial.printf("Largest block:  %u bytes\n", (unsigned)ESP.getMaxAllocHeap());
   Serial.printf("Free PSRAM:     %u bytes\n", (unsigned)ESP.getFreePsram());
   Serial.printf("Total PSRAM:    %u bytes\n", (unsigned)ESP.getPsramSize());
+  Serial.printf("Model size: %u byte\n", sizeof(g_split_edge_model));
   Serial.printf("Tensor arena:   %u bytes\n", (unsigned)ARENA_SIZE);
   Serial.println("========================\n");
 }
@@ -460,8 +472,7 @@ void setup() {
 
   tryConnectMqtt();
 
-  if (esp_wifi_set_promiscuous_rx_cb(promiscuousRxCb) != ESP_OK ||
-      esp_wifi_set_promiscuous(true) != ESP_OK) {
+  if (esp_wifi_set_promiscuous_rx_cb(promiscuousRxCb) != ESP_OK || esp_wifi_set_promiscuous(true) != ESP_OK) {
     Serial.println("FATAL: unable to enable promiscuous mode.");
     while (true) delay(1000);
   }

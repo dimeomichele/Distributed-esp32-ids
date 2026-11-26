@@ -1,144 +1,120 @@
 # ESP32 Intrusion Detection System
 
-This project implements a split neural-network intrusion detection pipeline for an ESP32-S3 device and a Python MQTT subscriber. The ESP32 runs the first half of the model, sends the hidden activation over MQTT, and the server completes inference with the second half.
+This project is a prototype intrusion detection pipeline for Wi-Fi traffic. An ESP32-S3 observes data frames in promiscuous mode, aggregates statistics for MAC-address pairs, and runs the edge portion of a neural network. It sends the resulting activations over MQTT to a Python server, which completes the classification.
 
-## Project structure
+## Architecture
 
-- `ml/` — training scripts, model artifacts, and TFLite split exports
-- `firmware/esp32_ids_split_inference/` — Arduino sketch and ESP32 credentials template
-- `subscriber/` — MQTT subscriber for server-side inference
-- `tests/` — automated checks
-- `docs/` — architecture diagrams and related assets
+The current training model uses eight flow features, two hidden Dense layers (96 and 64 units), and a Softmax output with one unit per class:
 
-## Requirements
-
-- Python 3.10+
-- TensorFlow 2.x
-- scikit-learn
-- NumPy
-- pandas
-- matplotlib
-- joblib
-- paho-mqtt
-- Arduino IDE or PlatformIO for ESP32 development
-- Mosquitto broker (for local testing)
-
-Install Python dependencies:
-
-```bash
-python -m venv .venv
-# Windows:
-# .venv\Scripts\activate
-# Linux/macOS:
-# source .venv/bin/activate
-
-pip install -r requirements.txt
-pip install -r subscriber/requirements.txt
+```text
+8 features -> Dense(96, ReLU) -> Dense(64, ReLU) -> Dense(N, Softmax)
 ```
 
-## 1) Train the model
+The StandardScaler is folded into the ESP32 model during export, so the device receives raw feature values. The ESP32 sends 64 float32 activations to the server.
 
-Place the CICIDS2017 CSV files in `ml/data/` and run:
+The firmware uses nominal five-second windows and a table with capacity for 24 MAC pairs. When the table is full, packets for new pairs are dropped from aggregation. The eight features are flow duration, packet count, bytes/s, packets/s, mean and standard deviation of packet length, and mean and standard deviation of inter-arrival time.
 
-```bash
+The training data is CICIDS2017. Its features describe IP flows, whereas the firmware computes statistics from Wi-Fi frames grouped by MAC pair. Matching feature names does not establish that the measurements are semantically equivalent; test-set results should not be treated as validation on live traffic.
+
+## Repository layout
+
+- `ml/train.py` — trains the model and saves its scaler, label encoder, evaluation report, and training history
+- `ml/split/` — exports the edge and server TFLite models and checks split-model equivalence
+- `subscriber/ids_subscriber.py` — MQTT subscriber for server-side inference
+- `firmware/esp32_ids_split_inference/` — ESP32-S3 sketch and credentials template
+- `tests/` — Python unit tests
+- `docs/` — architecture diagram
+
+## Requirements and installation
+
+- Python 3.10 or newer
+- Packages listed in `requirements.txt` and `subscriber/requirements.txt`
+- Mosquitto for MQTT testing
+- Arduino IDE or PlatformIO, ESP32-S3 board support, PubSubClient, ArduinoJson, and a compatible TensorFlow Lite Micro library for firmware
+
+From the repository root, create a Python environment and install dependencies:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip install -r subscriber/requirements.txt
+```
+
+On Linux/macOS, activate the environment with `source .venv/bin/activate` and run the same `pip install` commands.
+
+## Train the model
+
+Download CICIDS2017 separately and place its CSV files in `ml/data/`. The dataset is intentionally excluded from Git.
+
+```powershell
 python ml/train.py --dataset ml/data --output ml/model.keras
 ```
 
-This should generate at least:
+The command saves the model, scaler, and label encoder under `ml/`, along with the evaluation report, training history, and confusion-matrix plots.
 
-- `ml/model.keras`
-- `ml/scaler.joblib`
-- `ml/label_encoder.joblib`
+With the command above, the evaluation artifacts are `ml/model_evaluation.json`, `ml/model_training_history.csv`, `ml/model_confusion_matrix_normalized.png`, `ml/model_confusion_matrix_counts.png`, and `ml/model_training_curves.png`. The JSON report records test metrics, per-class precision/recall/F1, class counts, split sizes, dataset files, and training configuration. Defaults include a 20% test split, 10% validation split, random seed 42, and exclusion of classes with fewer than 100 samples. The training output prints the classification report and Macro/Weighted F1 as well.
 
-## 2) Export split models
+## Export and verify split models
 
-Run the split export script:
+Export both TFLite models from the trained model:
 
-```bash
-python ml/split/export_split_models.py \
-  --model ml/model.keras \
-  --scaler ml/scaler.joblib \
-  --output-dir ml/split
+```powershell
+python ml/split/export_split_models.py --model ml/model.keras --scaler ml/scaler.joblib --output-dir ml/split
 ```
 
-This produces:
+Then verify that the split inference matches the original model:
 
-- `ml/split/split_edge.tflite`
-- `ml/split/split_server.tflite`
-- `ml/split/split_metadata.json`
-
-## 3) Run the MQTT server subscriber
-
-Start the broker and then run:
-
-```bash
-python subscriber/ids_subscriber.py \
-  --broker localhost \
-  --model ml/split/split_server.tflite \
-  --encoder ml/label_encoder.joblib
+```powershell
+python ml/split/test_split_equivalence.py
 ```
 
-## 4) Prepare the ESP32 model header
+Run the export again whenever the source model or scaler changes. The generated models and metadata are local build artifacts and are excluded from Git.
 
-Generate the C header for the edge model:
+## Configure MQTT
 
-```bash
-python ml/split/make_model_header.py \
-  --input ml/split/split_edge.tflite \
-  --output firmware/esp32_ids_split_inference/model_data.h
+The supplied `mosquitto.conf` binds to loopback and allows anonymous connections; it is for local development on the same computer as the subscriber only. Start the broker from the repository root:
+
+```powershell
+mosquitto -c mosquitto.conf
 ```
 
-## 5) Configure ESP32 secrets
+The current firmware connects to MQTT without username/password authentication. Do not expose an unauthenticated broker to a LAN or the internet. To test from an ESP32 over a LAN, configure a broker reachable on the LAN and restrict access to a trusted network; adding broker authentication also requires implementing it in the firmware. Never commit credentials or password files.
 
-Copy the example credentials file and fill in your real Wi‑Fi and MQTT details:
+## Run server-side inference
 
-Windows:
-```bat
-copy firmware\esp32_ids_split_inference\secrets.h.example firmware\esp32_ids_split_inference\secrets.h
+With the broker and split models available, start the subscriber:
+
+```powershell
+python subscriber/ids_subscriber.py --broker localhost --model ml/split/split_server.tflite --encoder ml/label_encoder.joblib
 ```
 
-Linux/macOS:
-```bash
-cp firmware/esp32_ids_split_inference/secrets.h.example firmware/esp32_ids_split_inference/secrets.h
+The subscriber listens on `ids/esp32/features` by default. Override broker options with `--broker`, `--port`, `--topic`, `--user`, and `--password`, or use the `MQTT_BROKER`, `MQTT_PORT`, `MQTT_TOPIC`, `MQTT_USER`, and `MQTT_PASS` environment variables.
+
+## Prepare and configure the ESP32
+
+Generate the edge model header in the sketch directory:
+
+```powershell
+python ml/split/make_model_header.py --input ml/split/split_edge.tflite --output firmware/esp32_ids_split_inference/model_data.h
 ```
 
-Then edit `firmware/esp32_ids_split_inference/secrets.h` and set:
+Copy `firmware/esp32_ids_split_inference/secrets.h.example` to `secrets.h` in the same directory and set the Wi-Fi and MQTT values. `secrets.h` and the generated `model_data.h` are ignored by Git. Open `esp32_ids_split_inference.ino` in the Arduino IDE or PlatformIO, install the required libraries, and build for the ESP32-S3.
 
-- `WIFI_SSID`
-- `WIFI_PASSWORD`
-- `MQTT_BROKER`
-- `MQTT_PORT`
-- optional MQTT user/password if your broker requires authentication
+The sketch publishes the intermediate activation vector and flow metadata as JSON. The `activation` array contains 64 values for the current model. At startup, the firmware prints heap statistics, PSRAM statistics, the edge-model size, and the configured tensor-arena size to the serial monitor at 115200 baud. These are startup readings, not a measured peak during operation. The current firmware does not measure inference duration or end-to-end MQTT latency.
 
-## 6) MQTT payload format
+## Tests
 
-The ESP32 sends the hidden activation produced by the edge portion of the model, not the raw eight features:
+Run the Python unit tests from the repository root:
 
-```json
-{
-  "inference_layer": 1,
-  "device_id": "esp32-s3-01",
-  "mac_a": "AA:BB:CC:DD:EE:FF",
-  "mac_b": "11:22:33:44:55:66",
-  "window_ms": 5000,
-  "activation_size": 32,
-  "activation": [0.12, -0.34, 0.91, ...]
-}
+```powershell
+python -m pytest -q
 ```
 
-The Python subscriber consumes this payload and runs only the server-side TFLite model.
+The split-equivalence check is a separate command because it requires locally generated model artifacts; run it after exporting the models.
 
-## Notes
+## Before pushing
 
-- Never commit local credentials, MQTT password files, or generated model/data artifacts.
-- Use a public repository only with sanitized examples and demo data.
-- Validate numerical equivalence between the original model and the split pipeline before considering the deployment stable.
-
-## Repository readiness checklist
-
-Before pushing:
-
-- remove local secrets (`**/secrets.h`, `mosquitto.passwd`)
-- ignore generated ML artifacts (`*.keras`, `*.joblib`, `*.tflite`, `*.png`)
-- ignore logs and local virtual environments
-- verify that no large datasets or credentials are staged
+- Check `git status` and review the exact files being staged.
+- Do not add Wi-Fi credentials, MQTT password files, CICIDS2017 data, generated model binaries, or runtime logs.
+- The `.gitignore` excludes these local files, but it does not remove files that were already committed or explicitly staged.

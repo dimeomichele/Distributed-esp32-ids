@@ -1,12 +1,6 @@
 """
 IDS - MQTT server-side inference for the second half of a split TFLite model.
 
-The ESP32 executes:
-    StandardScaler -> Dense(64) -> Dense(32)
-
-This server executes:
-    Dense(N) -> Softmax
-
 Usage:
     python ids_split_subscriber.py \
         --broker localhost \
@@ -65,6 +59,7 @@ class TFLiteServerModel:
             self.output["shape"],
         )
 
+    # Run inference on the server model using the provided activation vector.
     def predict(self, activation):
         x = np.asarray(activation, dtype=np.float32)
 
@@ -132,6 +127,7 @@ class IDSSubscriber:
         self.client.on_message = self.on_message
         self.client.on_disconnect = self.on_disconnect
 
+    # MQTT callback for when the client connects to the broker.
     def on_connect(self, client, userdata, flags, reason_code, properties):
         if reason_code == 0:
             result, _ = client.subscribe(self.topic, qos=0)
@@ -141,11 +137,13 @@ class IDSSubscriber:
                 logging.error("MQTT subscribe failed: %s", result)
         else:
             logging.error("MQTT connection failed: %s", reason_code)
-
+            
+    # MQTT callback for when the client disconnects from the broker.
     def on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):
         if not self.stop_event.is_set():
             logging.warning("Disconnected from MQTT broker: %s", reason_code)
 
+    # MQTT callback for when a message is received on the subscribed topic.
     def on_message(self, client, userdata, msg):
         try:
             payload = json.loads(msg.payload.decode("utf-8"))
@@ -162,6 +160,7 @@ class IDSSubscriber:
         except queue.Full:
             logging.error("Server inference queue is full; message dropped.")
 
+    # Worker thread loop that processes incoming MQTT messages and performs inference.
     def worker_loop(self):
         logging.info("Server inference worker started.")
 

@@ -1,0 +1,10 @@
+# Training (ml/train.py)
+pandas>=2.0
+scikit-learn>=1.3
+numpy>=1.24
+matplotlib>=3.7
+joblib>=1.3
+tensorflow>=2.15
+
+# MQTT subscriber (subscriber/ids_subscriber.py)
+paho-mqtt>=2.0

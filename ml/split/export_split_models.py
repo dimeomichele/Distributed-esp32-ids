@@ -268,8 +268,12 @@ def main():
         print(f"  {p}")
     print("\nThe ESP32 receives the 8 original features.")
     print("The StandardScaler is embedded in the first Dense layer.")
-    print("The ESP32 outputs 64 activations.")
-    print("The server performs the final 64 -> 12 Softmax classification.")
+    print(f"The ESP32 outputs {architecture['edge_output']} activations.")
+    print(
+        "The server performs the final "
+        f"{architecture['edge_output']} -> {architecture['num_classes']} "
+        "Softmax classification."
+    )
 
 
 if __name__ == "__main__":

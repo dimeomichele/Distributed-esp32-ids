@@ -3,7 +3,9 @@ IDS - Model training with TensorFlow/Keras on CICIDS2017
 """
 
 import argparse
+from datetime import datetime
 import glob
+import json
 import os
 import re
 
@@ -49,7 +51,7 @@ def normalize_label(label: str) -> str | float:
     normalized = re.sub(r"\s*[-–—−]\s*", " - ", normalized)
     normalized = re.sub(r"\s+", " ", normalized).strip()
 
-    # Evita etichette vuote.
+    # Avoid returning empty strings or invalid labels
     if not normalized:
         return np.nan
 
@@ -65,7 +67,7 @@ def normalize_label(label: str) -> str | float:
 
     return normalized
 
-
+# build a reduced feature set from the raw CICIDS2017 dataset
 def build_reduced_features(df: pd.DataFrame) -> pd.DataFrame:
     required_raw = [
         "Flow Duration", "Total Fwd Packets", "Total Backward Packets",
@@ -88,7 +90,7 @@ def build_reduced_features(df: pd.DataFrame) -> pd.DataFrame:
     reduced[LABEL_COLUMN] = df[LABEL_COLUMN].map(normalize_label)
     return reduced
 
-
+# Load all CSV files in the given directory, reduce features, and return a single DataFrame
 def load_and_reduce_dataset(data_dir: str) -> pd.DataFrame:
     csv_files = sorted(glob.glob(os.path.join(data_dir, "*.csv")))
     if not csv_files:
@@ -107,7 +109,7 @@ def load_and_reduce_dataset(data_dir: str) -> pd.DataFrame:
     print(f"Total reduced dataset: {len(full_df)} rows")
     return full_df
 
-
+# Clean the dataset by removing rows with NaN, infinite values, or duplicates
 def clean_dataset(df: pd.DataFrame) -> pd.DataFrame:
     before = len(df)
     df = df.replace([np.inf, -np.inf], np.nan)
@@ -119,20 +121,20 @@ def clean_dataset(df: pd.DataFrame) -> pd.DataFrame:
     print(f"Cleaning: {before} -> {after} rows ({before - after} removed)")
     return df
 
-
+# Print the distribution of classes in the given label series
 def print_class_distribution(y: pd.Series, title: str) -> None:
     print(f"\n{title}")
     counts = y.value_counts()
     for label, count in counts.items():
         print(f"  {label}: {count} ({count / len(y):.2%})")
 
-
+# Group rare attack classes into broader categories based on ATTACK_GROUP_MAP
 def group_rare_attack_classes(df: pd.DataFrame) -> pd.DataFrame:
     grouped = df.copy()
     grouped[LABEL_COLUMN] = grouped[LABEL_COLUMN].map(ATTACK_GROUP_MAP).fillna(grouped[LABEL_COLUMN])
     return grouped
 
-
+# Build and compile a Keras model with the specified input dimension and number of classes
 def build_model(input_dim: int, num_classes: int) -> tf.keras.Model:
     model = tf.keras.Sequential([
         tf.keras.layers.Input(shape=(input_dim,)),
@@ -149,7 +151,7 @@ def build_model(input_dim: int, num_classes: int) -> tf.keras.Model:
     )
     return model
 
-
+# Plot confusion matrices (normalized and absolute counts) and save them to files
 def plot_confusion_matrices(y_true, y_pred, labels, output_prefix: str) -> None:
     cm = confusion_matrix(y_true, y_pred, labels=range(len(labels)))
     row_totals = cm.sum(axis=1, keepdims=True)
@@ -217,7 +219,7 @@ def plot_confusion_matrices(y_true, y_pred, labels, output_prefix: str) -> None:
     plt.close(fig)
     print(f"Count confusion matrix saved to {counts_path}")
 
-
+# Plot training curves (loss and accuracy) and save them to a file
 def plot_training_curves(history, output_path: str) -> None:
     train_loss = np.asarray(history.history["loss"], dtype=np.float64)
     val_loss = np.asarray(history.history["val_loss"], dtype=np.float64)
@@ -296,7 +298,9 @@ def main() -> None:
     os.makedirs(checkpoint_dir, exist_ok=True)
 
     reduced_df = load_and_reduce_dataset(args.dataset)
+    loaded_rows = len(reduced_df)
     reduced_df = clean_dataset(reduced_df)
+    cleaned_rows = len(reduced_df)
 
     print_class_distribution(reduced_df[LABEL_COLUMN], "Original distribution")
 
@@ -307,6 +311,9 @@ def main() -> None:
     class_counts = reduced_df[LABEL_COLUMN].value_counts()
     valid_classes = class_counts[class_counts >= args.min_samples_per_class].index
     excluded = sorted(set(class_counts.index) - set(valid_classes))
+    excluded_class_counts = {
+        str(label): int(class_counts[label]) for label in excluded
+    }
 
     if excluded:
         print(f"\nClasses excluded (< {args.min_samples_per_class} samples): {excluded}")
@@ -367,20 +374,98 @@ def main() -> None:
 
     y_pred = np.argmax(model.predict(X_test_scaled, verbose=0), axis=1)
 
+    report_dict = classification_report(
+        y_test, y_pred, target_names=class_names, zero_division=0, output_dict=True
+    )
+    confusion = confusion_matrix(y_test, y_pred, labels=range(len(class_names)))
+    row_totals = confusion.sum(axis=1, keepdims=True)
+    confusion_normalized = np.divide(
+        confusion.astype(np.float64),
+        row_totals,
+        out=np.zeros_like(confusion, dtype=np.float64),
+        where=row_totals != 0,
+    ) * 100.0
+
     print("\n=== Classification Report ===")
-    print(classification_report(y_test, y_pred, target_names=class_names, zero_division=0))
-    print(f"Macro F1: {f1_score(y_test, y_pred, average='macro', zero_division=0):.4f}")
-    print(f"Weighted F1: {f1_score(y_test, y_pred, average='weighted', zero_division=0):.4f}")
+    print(classification_report(
+        y_test, y_pred, target_names=class_names, zero_division=0
+    ))
+    macro_f1 = f1_score(y_test, y_pred, average="macro", zero_division=0)
+    weighted_f1 = f1_score(y_test, y_pred, average="weighted", zero_division=0)
+    print(f"Macro F1: {macro_f1:.4f}")
+    print(f"Weighted F1: {weighted_f1:.4f}")
 
     base_path = os.path.splitext(args.output)[0]
 
     plot_confusion_matrices(y_test, y_pred, class_names, f"{base_path}_confusion_matrix")
     plot_training_curves(history, f"{base_path}_training_curves.png")
 
+    history_df = pd.DataFrame(history.history)
+    history_df.index = np.arange(1, len(history_df) + 1)
+    history_path = f"{base_path}_training_history.csv"
+    history_df.to_csv(history_path, index_label="epoch")
+
+    best_epoch_idx = int(np.argmin(history.history["val_loss"]))
+    input_csv_files = sorted(glob.glob(os.path.join(args.dataset, "*.csv")))
+    report = {
+        "generated_at": datetime.now().astimezone().isoformat(),
+        "dataset": {
+            "directory": os.path.abspath(args.dataset),
+            "csv_files": [os.path.basename(path) for path in input_csv_files],
+            "rows_loaded": loaded_rows,
+            "rows_after_cleaning": cleaned_rows,
+            "rows_used": len(reduced_df),
+            "excluded_classes": excluded_class_counts,
+        },
+        "configuration": {
+            "test_size": args.test_size,
+            "validation_size": args.validation_size,
+            "random_state": args.random_state,
+            "min_samples_per_class": args.min_samples_per_class,
+            "group_rare_classes": args.group_rare_classes,
+            "requested_epochs": args.epochs,
+            "completed_epochs": len(history_df),
+            "batch_size": args.batch_size,
+            "features": FEATURE_ORDER,
+            "classes": [str(label) for label in class_names],
+        },
+        "split": {
+            "train_samples": int(len(y_train)),
+            "validation_samples": int(len(y_val)),
+            "test_samples": int(len(y_test)),
+            "test_class_counts": {
+                str(class_names[index]): int(count)
+                for index, count in enumerate(np.bincount(y_test, minlength=len(class_names)))
+            },
+        },
+        "best_checkpoint": {
+            "selection_metric": "val_loss",
+            "epoch": best_epoch_idx + 1,
+            "validation_loss": float(history.history["val_loss"][best_epoch_idx]),
+            "validation_accuracy": float(
+                history.history["val_accuracy"][best_epoch_idx]
+            ),
+        },
+        "test_metrics": {
+            "accuracy": float(report_dict["accuracy"]),
+            "macro_f1": float(macro_f1),
+            "weighted_f1": float(weighted_f1),
+            "classification_report": report_dict,
+            "confusion_matrix_counts": confusion.tolist(),
+            "confusion_matrix_normalized_percent": confusion_normalized.round(4).tolist(),
+        },
+    }
+    report_path = f"{base_path}_evaluation.json"
+    with open(report_path, "w", encoding="utf-8") as report_file:
+        json.dump(report, report_file, indent=2, ensure_ascii=False)
+        report_file.write("\n")
+
     model.save(args.output)
     joblib.dump(scaler, scaler_output)
     joblib.dump(label_encoder, label_encoder_output)
 
+    print(f"Evaluation report saved to: {report_path}")
+    print(f"Training history saved to: {history_path}")
     print(f"\nModel saved to: {args.output}")
     print(f"Scaler saved to: {scaler_output}")
     print(f"Label encoder saved to: {label_encoder_output}")
