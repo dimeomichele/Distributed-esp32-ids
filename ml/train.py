@@ -51,7 +51,7 @@ def normalize_label(label: str) -> str | float:
     normalized = re.sub(r"\s*[-–—−]\s*", " - ", normalized)
     normalized = re.sub(r"\s+", " ", normalized).strip()
 
-    # Avoid returning empty strings or invalid labels
+    # Treat empty labels as missing values.
     if not normalized:
         return np.nan
 

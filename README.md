@@ -1,4 +1,6 @@
-# ESP32 Intrusion Detection System
+# Distributed ESP32 IDS
+
+Canonical repository: [dimeomichele/Distributed-esp32-ids](https://github.com/dimeomichele/Distributed-esp32-ids).
 
 This project is a prototype intrusion detection pipeline for Wi-Fi traffic. An ESP32-S3 observes data frames in promiscuous mode, aggregates statistics for MAC-address pairs, and runs the edge portion of a neural network. It sends the resulting activations over MQTT to a Python server, which completes the classification.
 

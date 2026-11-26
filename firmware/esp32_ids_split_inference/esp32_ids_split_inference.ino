@@ -101,7 +101,7 @@ void sortedPair(const uint8_t *a, const uint8_t *b, uint8_t *lo, uint8_t *hi) {
   }
 }
 
-// Updates the mean and the variance progressively by using the Welford online algorithm
+// Updates the running mean and sum of squared deviations using Welford's algorithm.
 void welfordUpdate(double &mean, double &m2, uint32_t count, double value) {
   double delta = value - mean;
   mean += delta / count;
@@ -162,7 +162,7 @@ int findOrCreateFlow(const uint8_t *src, const uint8_t *dst) {
   return freeSlot;
 }
 
-// Must be called while flowMux is held.
+// Registers a packet, acquiring flowMux before accessing shared flow state.
 void registerPacket(const uint8_t *src, const uint8_t *dst, uint16_t length) {
   if (!length) return;
 
@@ -301,7 +301,7 @@ bool inferAndPublish(const FlowStats &f) {
   double duration =
     (double)(f.last_seen_ms - f.first_seen_ms) / 1000.0;
 
-  // Preserves the existing fallback for single-packet flows.
+  // Use the nominal window whenever the observed flow duration is zero.
   if (duration <= 0.0) duration = WINDOW_MS / 1000.0;
 
   const double features[FEATURE_COUNT] = {
@@ -443,7 +443,7 @@ bool connectWiFi() {
   return true;
 }
 
-//prints memory stats at the start
+// Prints memory statistics at startup.
 void printMemoryStats() {
   Serial.println("\n===== MEMORY STATS =====");
   Serial.printf("Free heap:      %u bytes\n", (unsigned)ESP.getFreeHeap());

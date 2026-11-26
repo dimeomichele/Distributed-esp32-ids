@@ -22,12 +22,12 @@ MODEL_PATH = os.path.join(BASE, "model.keras")
 SCALER_PATH = os.path.join(BASE, "scaler.joblib")
 ENCODER_PATH = os.path.join(BASE, "label_encoder.joblib")
 
-# Riproduce la preparazione dei dati del training.
+# Reproduce the data preprocessing used during training.
 df = training.load_and_reduce_dataset(DATA_DIR)
 df = training.clean_dataset(df)
 
-# Nel training originale l'aggregazione era disattivata
-# per default. Manteniamo questa impostazione.
+# Class aggregation was disabled by default during training.
+# Keep it disabled when reconstructing the dataset.
 min_samples = 100
 counts = df[training.LABEL_COLUMN].value_counts()
 valid_classes = counts[counts >= min_samples].index
@@ -36,7 +36,7 @@ df = df[df[training.LABEL_COLUMN].isin(valid_classes)].copy()
 X = df[training.FEATURE_ORDER].to_numpy(dtype=np.float32)
 y_raw = df[training.LABEL_COLUMN].to_numpy()
 
-# Verifica che le classi coincidano con quelle del modello salvato.
+# Verify that the reconstructed classes match the saved label encoder.
 encoder = joblib.load(ENCODER_PATH)
 saved_classes = list(encoder.classes_)
 current_classes = sorted(pd.unique(y_raw).tolist())
@@ -49,12 +49,12 @@ if current_classes != saved_classes:
 
 y = encoder.transform(y_raw)
 
-# Ricostruisce lo split con i parametri predefiniti di train.py.
+# Reconstruct the split using train.py's default parameters.
 X_train_val, X_test, y_train_val, y_test = train_test_split(
     X, y, test_size=0.20, random_state=42, stratify=y
 )
 
-# Controlla che lo scaler salvato corrisponda al training ricostruito.
+# Apply the saved scaler to the reconstructed split; this does not refit it.
 scaler = joblib.load(SCALER_PATH)
 X_train_scaled = scaler.transform(X_train_val).astype(np.float32)
 X_test_scaled = scaler.transform(X_test).astype(np.float32)
@@ -76,7 +76,7 @@ print("=== Matrice di confusione (conteggi) ===")
 print(confusion_matrix(y_test, y_pred, labels=np.arange(len(saved_classes))))
 
 
-# Salva la matrice ricostruita in un file separato.
+# Save the reconstructed confusion matrix to a separate file.
 cm = confusion_matrix(y_test, y_pred, labels=np.arange(len(saved_classes)))
 
 comparison_path = os.path.join(BASE, "comparison_confusion_matrix.csv")

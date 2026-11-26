@@ -64,6 +64,9 @@ dist/
 *.swp
 *.swo
 
+# Separate clone of the canonical repository
+/Distributed-esp32-ids/
+
 # Operating-system files
 .DS_Store
 Thumbs.db
