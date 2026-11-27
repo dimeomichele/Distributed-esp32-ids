@@ -116,9 +116,3 @@ python -m pytest -q
 ```
 
 The split-equivalence check is a separate command because it requires locally generated model artifacts; run it after exporting the models.
-
-## Before pushing
-
-- Check `git status` and review the exact files being staged.
-- Do not add Wi-Fi credentials, MQTT password files, CICIDS2017 data, generated model binaries, or runtime logs.
-- The `.gitignore` excludes these local files, but it does not remove files that were already committed or explicitly staged.
